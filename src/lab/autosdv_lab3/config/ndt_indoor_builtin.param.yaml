@@ -57,7 +57,7 @@
       max_iterations: 30
 
       # Number of threads used for parallel computing
-      num_threads: 4
+      num_threads: 16
 
       regularization:
         enable: false
