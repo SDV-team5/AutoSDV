@@ -1,8 +1,8 @@
 lanelet_check:
-  passed: false
+  passed: true
   sim: true
   goal_behind: 1.0
-  lanelet_sha256: 8f0a3a6c53ed05259939fcb6654c3d038b99c09493d5e446f99d0ab005e10496
+  lanelet_sha256: fadb129f1a3e129e345799a5946d2b49030093ab43a2b1cf6cb99b15892af83d
   results:
   - requirement: loop
     ok: true
@@ -17,24 +17,32 @@ lanelet_check:
     value: 5-10 km/h
     reason: ''
   - requirement: start boundary
-    ok: false
-    value: 0.38 m behind the origin
-    reason: split the lanelet so that one begins about 0.5 m behind the start mark
-      (the map origin), 0.4-0.6 m
+    ok: true
+    value: 0.43 m behind the origin
+    reason: ''
   - requirement: sim lap
-    ok: null
-    value: ''
-    reason: 'not run: fix the rows above first'
+    ok: true
+    value: 98.9 m in 123 s sim
+    reason: ''
   start_hint:
     s_origin: 2.055
-    off_loop: 0.497
+    off_loop: 0.494
     lanelet: 42
-    behind: 0.383
+    behind: 0.435
     previous: 7
-    near: false
+    near: true
     goal_lanelet: 7
     goal_behind: 1.0
-    heading_deg: -178.757
+    heading_deg: -178.766
     axis: -x
-  time: 2026-12-06T20:29:32+0800
-  autosdv: b85ece4c8c13a8800956236b4cf516c8cca36237+dirty
+  sim_lap:
+    ok: true
+    reason: arrived
+    value: 98.9 m in 123 s sim
+    wall_s: 139.9
+    lap_s: 123.3
+    run_dir: ''
+    samples: 8778
+    travel_m: 98.93
+  time: 2026-12-06T20:45:01+0800
+  autosdv: 706c79ffca4d36b362f8443cece19ffaed7b7ec0+dirty

@@ -82,13 +82,13 @@
     <tag k="ele" v="0.0272"/>
   </node>
   <node id="36" lat="" lon="">
-    <tag k="local_x" v="0.3798"/>
-    <tag k="local_y" v="-0.5235"/>
+    <tag k="local_x" v="0.4373"/>
+    <tag k="local_y" v="-0.5254"/>
     <tag k="ele" v="-0.3189"/>
   </node>
   <node id="37" lat="" lon="">
-    <tag k="local_x" v="0.3641"/>
-    <tag k="local_y" v="1.5344"/>
+    <tag k="local_x" v="0.4112"/>
+    <tag k="local_y" v="1.5319"/>
     <tag k="ele" v="-0.3189"/>
   </node>
   <node id="43" lat="" lon="">
