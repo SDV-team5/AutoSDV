@@ -19,7 +19,7 @@
       will_overrun_stop_point_dist: 1.0
       assumed_limit_acc: 5.0
       assumed_delay_time: 0.2
-      nominal_latency: 0.01
+      nominal_latency: 0.07
       yaw_deviation_error: 1.0
       yaw_deviation_warn: 0.5
 
