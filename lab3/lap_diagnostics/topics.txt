@@ -1,0 +1,48 @@
+# The official bag already records scans, TF, NDT scores/poses/iterations, odometry,
+# routing, API MRM state, final trajectory/command, velocity factors and actual speed.
+# Record the inputs to the safety decision and the reason reported at the actuator.
+/diagnostics
+/diagnostics_graph/struct
+/diagnostics_graph/status
+/system/operation_mode/availability
+/system/emergency/hazard_status
+/api/fail_safe/mrm_request/list
+/system/fail_safe/mrm_state
+/system/mrm/emergency_stop/status
+/system/mrm/comfortable_stop/status
+/system/emergency_holding
+
+# Localization timing, correction against the initial estimate, and EKF disagreement.
+/localization/pose_estimator/exe_time_ms
+/localization/pose_estimator/initial_to_result_distance
+/localization/pose_twist_fusion_filter/pose_instability_detector/debug/diff_pose
+
+# Planner decisions, obstacle tracks, validation and the active speed limit.
+/planning/planning_factors/obstacle_stop
+/planning/planning_factors/obstacle_slow_down
+/planning/planning_factors/goal_planner
+/perception/object_recognition/tracking/objects
+/planning/planning_validator/validation_status
+/planning/scenario_planning/current_max_velocity
+
+# Requested control before arbitration, AEB and the gate output to the vehicle.
+/control/control_validator/validation_status
+/control/autonomous_emergency_braking/debug/rss_distance
+/control/autonomous_emergency_braking/metrics
+/control/trajectory_follower/control_cmd
+/system/emergency/control_cmd
+/control/command/emergency_cmd
+/control/current_gate_mode
+/control/vehicle_cmd_gate/is_paused
+
+# Live vehicle interface. Mode includes the override reason when one is active.
+/vehicle/status/control_mode
+/vehicle/status/gear_status
+/autosdv/actuator_node/debug/mode
+/autosdv/actuator_node/debug/esc_state
+/autosdv/actuator_node/debug/pwm_values
+
+# Node warnings, runtime parameter changes and the clock if this is a replay.
+/rosout
+/parameter_events
+/clock

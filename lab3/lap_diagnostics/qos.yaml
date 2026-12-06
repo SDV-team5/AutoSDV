@@ -1,0 +1,8 @@
+# Retrieve the graph index and last actuator state even when recording starts late.
+/diagnostics_graph/struct: &latched
+  history: keep_last
+  depth: 1
+  reliability: reliable
+  durability: transient_local
+/autosdv/actuator_node/debug/mode: *latched
+/autosdv/actuator_node/debug/esc_state: *latched
