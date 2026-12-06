@@ -1,0 +1,40 @@
+lanelet_check:
+  passed: false
+  sim: true
+  goal_behind: 1.0
+  lanelet_sha256: 8d490562ceda0b06e3cfdec9e4e19336974d5d74059a2a0f1c1009b1d4b2bc26
+  results:
+  - requirement: loop
+    ok: true
+    value: 9 lanelets, 100.4 m
+    reason: ''
+  - requirement: clockwise
+    ok: true
+    value: signed area -644.2 m^2
+    reason: ''
+  - requirement: speed limits
+    ok: true
+    value: 5-10 km/h
+    reason: ''
+  - requirement: start boundary
+    ok: false
+    value: 0.63 m behind the origin
+    reason: split the lanelet so that one begins about 0.5 m behind the start mark
+      (the map origin), 0.4-0.6 m
+  - requirement: sim lap
+    ok: null
+    value: ''
+    reason: 'not run: fix the rows above first'
+  start_hint:
+    s_origin: 2.058
+    off_loop: 0.502
+    lanelet: 42
+    behind: 0.634
+    previous: 7
+    near: false
+    goal_lanelet: 7
+    goal_behind: 1.0
+    heading_deg: -178.755
+    axis: -x
+  time: 2026-12-06T20:20:18+0800
+  autosdv: 7e4589795a8e9da9df5e563009a04602bb2f6a1b
