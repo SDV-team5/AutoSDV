@@ -25,8 +25,8 @@
 
         stop_on_curve:
           enable_approaching: false
-          additional_stop_margin: 3.0 # [m]
-          min_stop_margin: 3.0 # [m]
+          additional_stop_margin: 0.7 # [m]
+          min_stop_margin: 0.7 # [m]
 
         object_type_specified_params:
           types: # For the listed types, the node try to read the following type specified values
