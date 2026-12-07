@@ -2,19 +2,19 @@ lanelet_check:
   passed: true
   sim: true
   goal_behind: 1.0
-  lanelet_sha256: 2dbe6a04f4c6fcd75a50409af2bc515a95b1aecb04f7077f40d1936834fe3380
+  lanelet_sha256: 4e17ae9c23e5b2a0dee214248ee8e3927b0a24b972de1989e07048c25c4ae821
   results:
   - requirement: loop
     ok: true
-    value: 10 lanelets, 99.3 m
+    value: 10 lanelets, 99.7 m
     reason: ''
   - requirement: clockwise
     ok: true
-    value: signed area -646.3 m^2
+    value: signed area -629.6 m^2
     reason: ''
   - requirement: speed limits
     ok: true
-    value: 10-10 km/h
+    value: 5-10 km/h
     reason: ''
   - requirement: start boundary
     ok: true
@@ -22,27 +22,27 @@ lanelet_check:
     reason: ''
   - requirement: sim lap
     ok: true
-    value: 97.7 m in 133 s sim
+    value: 98.2 m in 122 s sim
     reason: ''
   start_hint:
-    s_origin: 76.337
-    off_loop: 0.249
-    lanelet: 609
-    behind: 0.471
-    previous: 56
+    s_origin: 2.046
+    off_loop: 0.768
+    lanelet: 42
+    behind: 0.467
+    previous: 7
     near: true
-    goal_lanelet: 56
+    goal_lanelet: 7
     goal_behind: 1.0
-    heading_deg: -179.886
+    heading_deg: -179.16
     axis: -x
   sim_lap:
     ok: true
     reason: arrived
-    value: 97.7 m in 133 s sim
-    wall_s: 148.6
-    lap_s: 133.3
+    value: 98.2 m in 122 s sim
+    wall_s: 162.0
+    lap_s: 122.0
     run_dir: ''
-    samples: 9481
-    travel_m: 97.73
-  time: 2026-11-23T15:13:03+0800
-  autosdv: 6c8ddc3a114612f1b1ed26bd0b850ffb4cb4f33a+dirty
+    samples: 8690
+    travel_m: 98.22
+  time: 2026-12-07T12:19:12+0800
+  autosdv: 279c62c6884aa493369586e8ceacca8ab46ba8e3+dirty
