@@ -25,6 +25,7 @@
   <arg name="variant" default="nominal" description="vehicle model variant (vehicle.yaml)"/>
   <arg name="speed_controller_params" default=""
        description="the coefficients as a YAML mapping, e.g. {kp_speed: 15.0, max_pwm_offset: 100}"/>
+  <arg name="rc_actuator_param_path" default="$(find-pkg-share autosdv_rc_sim)/config/actuator_rc_sim.param.yaml"/>
   <arg name="real_time_factor" default="1.0"/>
   <arg name="lockstep" default="true"
        description="clock handshake: /clock waits for velocity_report's and the actuator's acks (lockstep_sync.py)"/>
@@ -41,6 +42,14 @@
   <!-- tier4_simulator_component reads this from its including scope (planning_simulator declares it) -->
   <arg name="scenario_simulation" default="false"/>
   <arg name="planning_profile" default="stock" description="stock, or rc: autosdv_launch config/planning_rc/ (Lab 3)"/>
+  <arg name="centerline_goals" default="false"/>
+
+  <arg name="planning_input_objects_topic_name" default="/perception/object_recognition/objects"/>
+  <arg name="rc_velocity_smoother_param_path" default="$(find-pkg-share autosdv_launch)/config/planning_rc/velocity_smoother.param.yaml"/>
+  <arg name="rc_behavior_path_param_path" default="$(find-pkg-share autosdv_launch)/config/planning_rc/behavior_path_planner.param.yaml"/>
+  <arg name="rc_path_optimizer_param_path" default="$(find-pkg-share autosdv_launch)/config/planning_rc/path_optimizer.param.yaml"/>
+  <arg name="rc_lanelet2_loader_param_path" default="" description="Optional simulator-only lanelet loader parameters"/>
+  <let name="use_stock_map_component" value="$(eval &quot;'$(var rc_lanelet2_loader_param_path)' == ''&quot;)"/>
 
   <set_parameter name="use_sim_time" value="true"/>
 
@@ -54,6 +63,7 @@
     <arg name="launch_localization" value="false"/>
     <arg name="launch_perception" value="false"/>
     <arg name="launch_planning" value="false"/>   <!-- composed below, with the raised caps -->
+    <arg name="launch_map" value="$(var use_stock_map_component)"/>
     <arg name="launch_vehicle_interface" value="false"/>
     <arg name="system_run_mode" value="planning_simulation"/>
     <arg name="launch_system_monitor" value="false"/>
@@ -65,12 +75,32 @@
     <arg name="rviz" value="$(var rviz)"/>
   </include>
 
+  <!-- Use the same tier4 map launch and files as stock, with a finer centerline for RC turns. -->
+  <group unless="$(var use_stock_map_component)">
+    <include file="$(find-pkg-share tier4_map_launch)/launch/map.launch.xml">
+      <arg name="use_multithread" value="true"/>
+      <arg name="pointcloud_map_path" value="$(var track_dir)/pointcloud_map.pcd"/>
+      <arg name="pointcloud_map_metadata_path" value="$(var track_dir)/pointcloud_map_metadata.yaml"/>
+      <arg name="lanelet2_map_path" value="$(var track_dir)/lanelet2_map.osm"/>
+      <arg name="map_projector_info_path" value="$(var track_dir)/map_projector_info.yaml"/>
+      <arg name="pointcloud_map_loader_param_path" value="$(find-pkg-share autoware_launch)/config/map/pointcloud_map_loader.param.yaml"/>
+      <arg name="lanelet2_map_loader_param_path" value="$(var rc_lanelet2_loader_param_path)"/>
+      <arg name="map_tf_generator_param_path" value="$(find-pkg-share autoware_launch)/config/map/map_tf_generator.param.yaml"/>
+      <arg name="map_projection_loader_param_path" value="$(find-pkg-share autoware_launch)/config/map/map_projection_loader.param.yaml"/>
+    </include>
+  </group>
+
   <!-- planning: AutoSDV's component (upstream's, copied) with this package's common.param.yaml
        (max_vel 4.17 -> 11.5, acc 1.0 -> 2.5), and the planning profile: stock, or rc for the
        RC-scale overrides Lab 3 drives with (autosdv_launch config/planning_rc/README.md) -->
   <include file="$(find-pkg-share autosdv_launch)/launch/components/autosdv_planning_component.launch.xml">
     <arg name="common_param_path" value="$(find-pkg-share autosdv_rc_sim)/config/common.param.yaml"/>
     <arg name="planning_profile" value="$(var planning_profile)"/>
+    <arg name="centerline_goals" value="$(var centerline_goals)"/>
+    <arg name="rc_velocity_smoother_param_path" value="$(var rc_velocity_smoother_param_path)"/>
+    <arg name="rc_behavior_path_param_path" value="$(var rc_behavior_path_param_path)"/>
+    <arg name="rc_path_optimizer_param_path" value="$(var rc_path_optimizer_param_path)"/>
+    <arg name="planning_input_objects_topic_name" value="$(var planning_input_objects_topic_name)"/>
     <arg name="module_preset" value="default"/>
     <arg name="enable_all_modules_auto_mode" value="false"/>
     <arg name="is_simulation" value="true"/>
@@ -112,7 +142,7 @@
     <arg name="speed_controller_params" value="$(var speed_controller_params)"/>
     <arg name="speed_controller_dt_source" value="loop"/>
     <arg name="actuator_param_overrides"
-         value="$(find-pkg-share autosdv_rc_sim)/config/actuator_rc_sim.param.yaml"/>
+         value="$(var rc_actuator_param_path)"/>
   </include>
 
   <!-- the plant owns /clock: the only node on wall time -->
@@ -144,9 +174,7 @@
        Drop wait_for_route_subscriber when Autoware is upgraded past 1.5.0 if the
        checker's route subscription is transient_local (upstream later declares it so). -->
   <node pkg="autosdv_coach_lab" exec="sim_pose_init" name="sim_pose_init" output="screen">
-    <param name="x" value="0.0"/>
-    <param name="y" value="0.0"/>
-    <param name="yaw" value="0.0"/>
+    <param name="track_dir" value="$(var track_dir)"/>
     <param name="wait_for_route_subscriber" value="lane_departure_checker_node"/>
   </node>
 </launch>

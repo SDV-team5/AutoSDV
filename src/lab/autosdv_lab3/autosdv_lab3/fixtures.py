@@ -135,7 +135,7 @@ class _Osm:
         rid = self._id()
         tags = (('type', 'lanelet'), ('subtype', 'road'), ('location', 'urban'),
                 ('one_way', 'yes'), ('participant:vehicle', 'yes'),
-                ('speed_limit', f'{speed_kmh:g}'), ('turn_direction', 'straight'))
+                ('speed_limit', f'{speed_kmh:g}'))
         body = (f'    <member type="way" role="left" ref="{left}"/>\n'
                 f'    <member type="way" role="right" ref="{right}"/>\n'
                 + ''.join(f'    <tag k="{k}" v="{v}"/>\n' for k, v in tags))

@@ -1,4 +1,4 @@
-"""The overall speed limit: 3 km/h from the shipped config file, at most 10."""
+"""Team 5 speed configuration and the runtime limits applied by the node."""
 
 from pathlib import Path
 
@@ -9,8 +9,8 @@ from autosdv_speed_limit import speed_limit
 SHIPPED = Path(__file__).resolve().parents[1] / 'config' / 'speed_limit.yaml'
 
 
-def test_shipped_config_is_3_kmh():
-    assert speed_limit.read_config(str(SHIPPED)) == (3.0, None)
+def test_team_config_and_missing_config_fallback():
+    assert speed_limit.read_config(str(SHIPPED)) == (6.75, None)
     assert speed_limit.DEFAULT_KMH == 3.0
 
 

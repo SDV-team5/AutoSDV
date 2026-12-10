@@ -1,7 +1,15 @@
 """sim_pose_init waits for the route subscriber before it initializes (rc_sim's route race)."""
 from types import SimpleNamespace as NS
 
-from autosdv_coach_lab.sim_pose_init import ROUTE_TOPIC, wait_for_route_subscriber
+from autosdv_coach_lab.sim_pose_init import ROUTE_TOPIC, start_pose, wait_for_route_subscriber
+
+
+def test_localization_uses_the_selected_maps_start_pose(tmp_path):
+    explicit = (1., 2., .75)
+    assert start_pose('', explicit) == explicit
+    assert start_pose(tmp_path, explicit) == explicit
+    (tmp_path / 'track.yaml').write_text('start_pose: {x: 2.5, y: 0.32, yaw: 3.14159}\n')
+    assert start_pose(tmp_path, explicit) == (2.5, .32, 3.14159)
 
 
 class FakeNode:

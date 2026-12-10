@@ -1,0 +1,27 @@
+{
+  "checks": {
+    "continuous_odometry": true,
+    "both_parking_dwells": true,
+    "uturn_clear_of_observed_walls": true,
+    "obstacle_wait_and_depart": true,
+    "speed_before_straight": false,
+    "steady_to_bump": true,
+    "high_speed_hold": true,
+    "finish_stopped": true
+  },
+  "parking_hold_s": [
+    4.34,
+    4.440000000000005
+  ],
+  "observed_uturn_wall_margin_m": 0.15000850997759982,
+  "simulated_obstacle_wait_s": 2.0,
+  "pre_straight_peak_mps": 1.0292887716952204,
+  "peak_mps": 2.9938835536657074,
+  "fast_hold_s": 1.4799999999999898,
+  "slow_leg_average_mps": 0.9835066919724395,
+  "finish_error_m": 0.07561112664641831,
+  "passed": false,
+  "container_mode": "stock",
+  "centerline_goals_requested": false,
+  "model": "Autoware RC planning simulator"
+}

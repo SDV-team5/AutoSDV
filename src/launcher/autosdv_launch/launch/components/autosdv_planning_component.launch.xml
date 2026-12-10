@@ -13,6 +13,10 @@
 
        Re-diff against upstream after an Autoware upgrade. -->
   <arg name="planning_profile" default="stock" description="stock or rc (config/planning_rc/)"/>
+  <arg name="centerline_goals" default="false" description="Use lane following alone for goal connection on routes with centerline-aligned goals"/>
+  <arg name="rc_velocity_smoother_param_path" default="$(find-pkg-share autosdv_launch)/config/planning_rc/velocity_smoother.param.yaml"/>
+  <arg name="rc_behavior_path_param_path" default="$(find-pkg-share autosdv_launch)/config/planning_rc/behavior_path_planner.param.yaml"/>
+  <arg name="rc_path_optimizer_param_path" default="$(find-pkg-share autosdv_launch)/config/planning_rc/path_optimizer.param.yaml"/>
   <arg name="common_param_path" default="$(find-pkg-share autoware_launch)/config/planning/scenario_planning/common/common.param.yaml"/>
   <!-- upstream declares this in autoware.launch.xml and the component inherits it by scope -->
   <arg name="pointcloud_container_name" default="pointcloud_container"/>
@@ -41,6 +45,8 @@
        the car where it is; a loop has no parking spot to pull out of, and lane following
        starts from the centreline and steers the offset out (Lab 3: lap 2 in the RC sim). -->
   <let name="launch_start_planner_module" value="false" if="$(eval &quot;'$(var planning_profile)' == 'rc'&quot;)"/>
+  <!-- The MTK goals are on the reference path. Its fixed-goal spline crashed in utils::set_goal. -->
+  <let name="launch_goal_planner_module" value="false" if="$(var centerline_goals)"/>
 
   <include file="$(find-pkg-share tier4_planning_launch)/launch/planning.launch.xml">
     <arg name="vehicle_param_file" value="$(find-pkg-share $(var vehicle_model)_description)/config/vehicle_info.param.yaml"/>
@@ -63,7 +69,7 @@
 
     <!-- behavior path planner -->
     <arg name="behavior_path_config_path" value="$(find-pkg-share autoware_launch)/config/planning/scenario_planning/lane_driving/behavior_planning/behavior_path_planner"/>
-    <arg name="behavior_path_planner_common_param_path" value="$(eval &quot;'$(find-pkg-share autosdv_launch)/config/planning_rc/behavior_path_planner.param.yaml' if '$(var planning_profile)' == 'rc' else '$(var behavior_path_config_path)/behavior_path_planner.param.yaml'&quot;)"/>
+    <arg name="behavior_path_planner_common_param_path" value="$(eval &quot;'$(var rc_behavior_path_param_path)' if '$(var planning_profile)' == 'rc' else '$(var behavior_path_config_path)/behavior_path_planner.param.yaml'&quot;)"/>
     <arg name="behavior_path_planner_scene_module_manager_param_path" value="$(var behavior_path_config_path)/scene_module_manager.param.yaml"/>
     <arg name="behavior_path_planner_side_shift_module_param_path" value="$(var behavior_path_config_path)/side_shift/side_shift.param.yaml"/>
     <arg
@@ -114,7 +120,7 @@
     <!-- motion -->
     <arg name="motion_config_path" value="$(find-pkg-share autoware_launch)/config/planning/scenario_planning/lane_driving/motion_planning"/>
     <arg name="elastic_band_smoother_param_path" value="$(var motion_config_path)/path_smoother/elastic_band_smoother.param.yaml"/>
-    <arg name="path_optimizer_param_path" value="$(eval &quot;'$(find-pkg-share autosdv_launch)/config/planning_rc/path_optimizer.param.yaml' if '$(var planning_profile)' == 'rc' else '$(var motion_config_path)/autoware_path_optimizer/path_optimizer.param.yaml'&quot;)"/>
+    <arg name="path_optimizer_param_path" value="$(eval &quot;'$(var rc_path_optimizer_param_path)' if '$(var planning_profile)' == 'rc' else '$(var motion_config_path)/autoware_path_optimizer/path_optimizer.param.yaml'&quot;)"/>
     <arg name="path_sampler_param_path" value="$(var motion_config_path)/path_sampler/path_sampler.param.yaml"/>
     <arg name="surround_obstacle_checker_param_path" value="$(var motion_config_path)/surround_obstacle_checker/surround_obstacle_checker.param.yaml"/>
     <arg name="motion_velocity_planner_param_path" value="$(var motion_config_path)/motion_velocity_planner/motion_velocity_planner.param.yaml"/>
@@ -133,7 +139,7 @@
     />
 
     <!-- motion velocity smoother -->
-    <arg name="velocity_smoother_param_path" value="$(eval &quot;'$(find-pkg-share autosdv_launch)/config/planning_rc/velocity_smoother.param.yaml' if '$(var planning_profile)' == 'rc' else '$(var common_config_path)/autoware_velocity_smoother/velocity_smoother.param.yaml'&quot;)"/>
+    <arg name="velocity_smoother_param_path" value="$(eval &quot;'$(var rc_velocity_smoother_param_path)' if '$(var planning_profile)' == 'rc' else '$(var common_config_path)/autoware_velocity_smoother/velocity_smoother.param.yaml'&quot;)"/>
     <arg name="velocity_smoother_type_param_path" value="$(var common_config_path)/autoware_velocity_smoother/$(var velocity_smoother_type).param.yaml"/>
 
     <!-- planning validator -->

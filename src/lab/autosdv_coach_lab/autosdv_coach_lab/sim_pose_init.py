@@ -18,15 +18,23 @@ node warns and initializes anyway.
 """
 
 import math
+from pathlib import Path
 import time
 
-import rclpy
-from autoware_adapi_v1_msgs.srv import InitializeLocalization
-from geometry_msgs.msg import PoseWithCovarianceStamped
-from rclpy.node import Node
+import yaml
 
 
 ROUTE_TOPIC = '/planning/mission_planning/route'
+
+
+def start_pose(track_dir, fallback):
+    """RC maps may specify a start. Other simulators use explicit pose parameters."""
+    if track_dir:
+        path = Path(track_dir) / 'track.yaml'
+        if path.is_file():
+            pose = yaml.safe_load(path.read_text())['start_pose']
+            return tuple(float(pose[k]) for k in ('x', 'y', 'yaw'))
+    return fallback
 
 
 def wait_for_route_subscriber(node, name, timeout, poll=0.2):
@@ -48,21 +56,27 @@ def wait_for_route_subscriber(node, name, timeout, poll=0.2):
 
 
 def main(args=None):
+    import rclpy
+    from autoware_adapi_v1_msgs.srv import InitializeLocalization
+    from geometry_msgs.msg import PoseWithCovarianceStamped
+    from rclpy.node import Node
+
     rclpy.init(args=args)
     node = Node('sim_pose_init')
-    for k, v in (('x', 0.0), ('y', 0.0), ('z', 0.0), ('yaw', 0.0),
+    for k, v in (('x', 0.0), ('y', 0.0), ('z', 0.0), ('yaw', 0.0), ('track_dir', ''),
                  ('frame_id', 'map'), ('retry_period', 3.0), ('give_up_after', 600.0),
                  ('wait_for_route_subscriber', ''),
                  ('wait_for_route_subscriber_timeout', 300.0)):
         node.declare_parameter(k, v)
     gp = lambda k: node.get_parameter(k).value  # noqa: E731
+    x, y, yaw = start_pose(gp('track_dir'), (gp('x'), gp('y'), gp('yaw')))
+    node.get_logger().info(f'initializing at x={x}, y={y}, yaw={yaw}')
     cli = node.create_client(InitializeLocalization, '/api/localization/initialize')
     pose = PoseWithCovarianceStamped()
     pose.header.frame_id = gp('frame_id')
-    pose.pose.pose.position.x = float(gp('x'))
-    pose.pose.pose.position.y = float(gp('y'))
+    pose.pose.pose.position.x = float(x)
+    pose.pose.pose.position.y = float(y)
     pose.pose.pose.position.z = float(gp('z'))
-    yaw = float(gp('yaw'))
     pose.pose.pose.orientation.z = math.sin(yaw / 2.0)
     pose.pose.pose.orientation.w = math.cos(yaw / 2.0)
     req = InitializeLocalization.Request()

@@ -1,0 +1,77 @@
+status: hand-marked planning draft; survey pending
+frame: map
+# Both parking legs fit within 16 m. The finish is on the 27.5 m straight.
+forward_path_length_m: 16.0
+# The elevator semicircle is only 3 m long.
+center_line_resolution_m: 0.10
+optimizer_point_interval_m: 0.25
+# Keep the 0.96 m radius turn resolved even when it is far ahead of the car.
+dense_velocity_smoother_preview: true
+# Integral gain for the nominal RC simulation on the 17.5 m finish straight.
+sim_ki_speed: 30.0
+source_marks: MTK-challenge-markup.png
+start_pose:
+  x: 2.5
+  y: 0.32
+  yaw: 3.141592653589793
+parking_boxes_xmin_xmax_ymin_ymax:
+- - -11.35
+  - -4.3
+  - 1.65
+  - 2.48
+- - -19.55
+  - -12.6
+  - 1.65
+  - 2.48
+parking_poses:
+- x: -8.5
+  y: 1.95
+  yaw: 3.141592653589793
+- x: -15.9
+  y: 1.95
+  yaw: 3.141592653589793
+parking_dwell_s: 3
+turn_area_centre_xy:
+- -22.8
+- -9.0
+# In route order, 2096, 2078 and 2081 cover the entry, arc and first 2 m
+# of the exit. The shared corridor footprint is confined to 2075 and 2099.
+nominal_turn_area_width_m: 4.0
+temporary_obstacle_xy:
+- -21.2
+- 16.1
+segment4_estimated_marks_xy:
+  start:
+  - -19.6
+  - 25.23
+  bump_centre:
+  - -12.1
+  - 25.23
+  end:
+  - 2.7
+  - 25.23
+segment4_marks_xy:
+  start:
+  - -20.95
+  - 25.23
+  bump_centre:
+  - -10.95
+  - 25.23
+  end:
+  - 6.55
+  - 25.23
+goal_pose:
+  x: 6.55
+  y: 25.23
+  yaw: 0.0
+speed_subsegment_lengths_in_brief_m:
+- 10.0
+- 17.5
+assumptions:
+- Parking box coordinates approximate the inside pillar corners and back wall in the
+  rebuilt PCD.
+- Parking poses are provisional targets inside the two indicated recesses.
+- Segment 4 starts at the straight tangent after the corner and the two distances
+  on slide 8. Original marks are retained for comparison.
+- The lanelet file describes a path. Two parking stops require two goal requests and
+  dwell logic.

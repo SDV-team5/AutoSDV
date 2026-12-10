@@ -1,0 +1,14 @@
+#!/bin/bash
+# Track 1 simulation tools, run from a sourced ROS workspace or a local Python with NumPy and PyYAML.
+set -eu
+root=$(cd "$(dirname "$0")/.." && pwd)
+export PYTHONPATH="$root/src/lab/autosdv_waypoint_lab:$root/src/lab/autosdv_lab3:$root/src/planning/autosdv_speed_limit${PYTHONPATH:+:$PYTHONPATH}"
+if [[ ${1:-} == marked-bench ]]; then
+    shift
+    exec python3 "$root/lab3/track1/marked_bench.py" "$@"
+fi
+if [[ ${1:-} == ros-sim ]]; then
+    shift
+    exec python3 "$root/lab3/track1/ros_sim.py" "$@"
+fi
+exec python3 "$root/lab3/track1/bench.py" "$@"
