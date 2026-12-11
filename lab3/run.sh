@@ -14,10 +14,17 @@ if (( $# )); then
 fi
 cd -- "$root"
 cfg=$PWD/src/lab/autosdv_lab3/config
+<<<<<<< Updated upstream
 if [[ -n ${DISPLAY:-} ]]; then rviz=true; else rviz=false; fi
 exec play_launch launch autosdv_launch autosdv.launch.yaml \
     vehicle_id:=car_b \
     "map_path:=$map_dir" \
+=======
+if [ -n "$DISPLAY" ]; then rviz=true; else rviz=false; fi
+play_launch launch autosdv_launch autosdv.launch.yaml \
+    vehicle_id:=car_c \
+    map_path:=$PWD/lab3/map \
+>>>>>>> Stashed changes
     use_gnss:=false \
     use_ntrip:=false \
     pose_source:=cuda_ndt \
