@@ -35,6 +35,43 @@ Local-projector point cloud and a mapping bag. Its survey frame differs from the
 old loop frame. Register the road geometry and identify the challenge marks in
 the new frame before using the course coordinates for a field run.
 
+### Track 1 on Car B
+
+From the repository root on Car B, run the following on the Track 1 branch.
+Build once after updating the checkout so ROS loads the updated launch files.
+
+```sh
+git submodule update --init --recursive
+just setup-autoware-data
+just build
+source install/setup.bash
+lab3/track1/run.sh
+```
+
+The launcher starts the real sensors, perception, CUDA NDT and vehicle interface
+on the December 8 MTK map. It reads the centerline spacing, planning horizon,
+optimizer spacing and smoother settings from the marked course. Car B uses its
+Lab 3 actuator calibration and speed limiter. The current global cap is
+6.75 km/h (1.875 m/s). The limiter accepts up to 10 km/h, below the final
+segment's 10.8 km/h target.
+
+1. Place the car on the confirmed start mark. In RViz, use **2D Pose Estimate**
+   at the car's actual position and heading. Wait for the live LiDAR scan to
+   align with the mapped walls. The draft start faces along negative map X.
+2. In a second terminal with the same workspace sourced, run
+   `lab3/record_lap.sh` before sending the first goal.
+3. Set a **2D Goal Pose** for the first confirmed parking bay and check the
+   planned path. Select **Auto** in the Autoware panel when available. At
+   arrival, hold for 3 s, then clear the route and repeat for the second bay.
+   After that dwell, set the finish goal, check the planned U-turn and engage
+   the final leg. The operator supplies each goal. The car uses its live
+   perception for the removable obstacle.
+4. At the finish, wait for standstill. Stop the recorder with Ctrl-C first,
+   then stop the launcher. The lap bag is under `lab3/bags/`.
+
+The parking boxes and finish pose are provisional until matched to the physical
+marks. [Marked course](maps/track1-marked-draft/track.yaml)
+
 ### Team 5 MTK simulation baseline
 
 The marked December 8 map, both parking poses and the provisional challenge

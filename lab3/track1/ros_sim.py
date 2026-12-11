@@ -15,6 +15,9 @@ import yaml
 from bench import DWELL, STOPPED, assess, clearance, footprint, save_results
 from course import BOX_SIZE, BOX_X, BOX_Y, END, PARK_BOX, PARK_GOAL, write_map
 from autosdv_lab3.route import AdApi, Leg
+from planning_params import (
+    write_behavior_params, write_map_loader_params, write_optimizer_params, write_smoother_params,
+)
 
 ROOT = Path(__file__).resolve().parents[2]
 OBJECTS = '/track1/sim/objects'
@@ -72,46 +75,6 @@ def verify_goal_planner(node, centerline_goals, forward_length):
             raise RuntimeError(f'expected forward_path_length={forward_length} m, got {actual} m')
         confirmation += f', forward_path_length={actual:g} m'
     print(confirmation, flush=True)
-
-
-def write_map_loader_params(defaults, out, resolution):
-    """Override the installed map loader's sampling interval before it publishes the map."""
-    if not math.isfinite(resolution) or resolution <= 0.:
-        raise ValueError('center_line_resolution_m must be finite and positive')
-    params = yaml.safe_load(defaults.read_text())
-    loader = params['/**']['ros__parameters']
-    previous = loader['center_line_resolution']
-    loader['center_line_resolution'] = float(resolution)
-    path = out / 'lanelet2_map_loader.param.yaml'
-    path.write_text(yaml.safe_dump(params))
-    print(f'Map centerline sampling: installed {previous:g} m, requested {resolution:g} m', flush=True)
-    return path
-
-
-def write_optimizer_params(defaults, out, interval):
-    if not math.isfinite(interval) or interval <= 0.:
-        raise ValueError('optimizer_point_interval_m must be finite and positive')
-    params = yaml.safe_load(defaults.read_text())
-    settings = params['/**']['ros__parameters']
-    settings['mpt']['common']['delta_arc_length'] = float(interval)
-    settings['common']['output_delta_arc_length'] = float(interval)
-    path = out / defaults.name
-    path.write_text(yaml.safe_dump(params))
-    return path
-
-
-def write_smoother_params(defaults, out, dense_preview):
-    params = yaml.safe_load(defaults.read_text())
-    settings = params['/**']['ros__parameters']
-    settings['sparse_min_interval_distance'] = 0.5
-    if dense_preview:
-        # Both the optimization and its final output resample the far end of the path.
-        for prefix in ('', 'post_'):
-            for suffix in ('min_interval_distance', 'resample_dt'):
-                settings[f'{prefix}sparse_{suffix}'] = settings[f'{prefix}dense_{suffix}']
-    path = out / defaults.name
-    path.write_text(yaml.safe_dump(params))
-    return path
 
 
 def settled_at_start(rows, start):
@@ -500,14 +463,11 @@ def main():
         loader_file = write_map_loader_params(defaults, out, marked['center_line_resolution_m'])
         launch_args.append(f'rc_lanelet2_loader_param_path:={loader_file}')
     if marked and 'forward_path_length_m' in marked:
-        forward_length = float(marked['forward_path_length_m'])
-        if not math.isfinite(forward_length) or forward_length <= 0.:
-            ap.error('forward_path_length_m must be finite and positive')
-        planner_file = out / 'behavior_path_planner.param.yaml'
-        defaults = ROOT / 'src/launcher/autosdv_launch/config/planning_rc' / planner_file.name
-        planner_params = yaml.safe_load(defaults.read_text())
-        planner_params['/**']['ros__parameters']['forward_path_length'] = forward_length
-        planner_file.write_text(yaml.safe_dump(planner_params))
+        defaults = ROOT / 'src/launcher/autosdv_launch/config/planning_rc/behavior_path_planner.param.yaml'
+        try:
+            planner_file = write_behavior_params(defaults, out, float(marked['forward_path_length_m']))
+        except ValueError as error:
+            ap.error(str(error))
         launch_args.append(f'rc_behavior_path_param_path:={planner_file}')
     # No other simulation or car may receive this run's route, limit or object messages.
     rclpy.init()

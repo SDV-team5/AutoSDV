@@ -1,5 +1,8 @@
 """Regression checks for the official mission's pass criteria and synthetic ROS map."""
 import math
+import os
+from pathlib import Path
+import subprocess
 import sys
 from types import SimpleNamespace
 
@@ -15,6 +18,44 @@ from course import END, PARK_BOX, TURN_BOX, bench_path, write_map
 from marked_bench import sampled_centerline
 import ros_sim
 from ros_sim import planner_crash, planner_stack, settled_at_start
+
+
+def test_live_launcher_uses_marked_geometry_and_lab3_car_settings(tmp_path):
+    # Capture the real entry points' arguments without starting hardware.
+    launcher = tmp_path / 'play_launch'
+    launcher.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\n')
+    launcher.chmod(0o755)
+    env = dict(os.environ, PATH=f'{tmp_path}:{os.environ["PATH"]}', TMPDIR=str(tmp_path), DISPLAY='')
+
+    def arguments(script):
+        text = subprocess.check_output([ros_sim.ROOT / script], cwd=tmp_path, env=env, text=True)
+        lines = text.splitlines()
+        index = lines.index('launch')
+        assert lines[index + 1:index + 3] == ['autosdv_launch', 'autosdv.launch.yaml']
+        return dict(arg.split(':=', 1) for arg in lines[index + 3:])
+
+    baseline = arguments('lab3/run.sh')
+    live = arguments('lab3/track1/run.sh')
+    course = ros_sim.ROOT / 'lab3/maps/track1-marked-draft'
+    assert Path(baseline.pop('map_path')) == ros_sim.ROOT / 'lab3/map'
+    assert Path(live.pop('map_path')) == course
+    loader = Path(live.pop('lanelet2_map_loader_param_path'))
+    geometry = Path(live.pop('rc_path_config_dir'))
+    assert live == baseline
+    assert live['vehicle_id'] == 'car_b' and live['pose_source'] == 'cuda_ndt'
+    assert live['use_speed_limit'] == 'true'
+
+    def params(path):
+        return yaml.safe_load(path.read_text())['/**']['ros__parameters']
+
+    track = yaml.safe_load((course / 'track.yaml').read_text())
+    assert params(loader)['center_line_resolution'] == track['center_line_resolution_m']
+    behavior = params(geometry / 'behavior_path_planner.param.yaml')
+    assert behavior['forward_path_length'] == track['forward_path_length_m']
+    optimizer = params(geometry / 'path_optimizer.param.yaml')
+    assert optimizer['mpt']['common']['delta_arc_length'] == track['optimizer_point_interval_m']
+    smoother = params(geometry / 'velocity_smoother.param.yaml')
+    assert smoother['sparse_min_interval_distance'] == smoother['dense_min_interval_distance']
 
 
 @pytest.mark.parametrize('dense_preview', [True, False])

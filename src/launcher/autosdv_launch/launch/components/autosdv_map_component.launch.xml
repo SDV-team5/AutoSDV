@@ -85,7 +85,7 @@
 
   <!-- AutoSDV-owned param files (see file header: previously dead). -->
   <let name="pointcloud_map_loader_param_path" value="$(find-pkg-share autosdv_launch)/config/map/pointcloud_map_loader.param.yaml"/>
-  <let name="lanelet2_map_loader_param_path" value="$(find-pkg-share autosdv_launch)/config/map/lanelet2_map_loader.param.yaml"/>
+  <arg name="lanelet2_map_loader_param_path" default="$(find-pkg-share autosdv_launch)/config/map/lanelet2_map_loader.param.yaml"/>
   <let name="map_tf_generator_param_path" value="$(find-pkg-share autosdv_launch)/config/map/map_tf_generator.param.yaml"/>
   <let name="map_projection_loader_param_path" value="$(find-pkg-share autosdv_launch)/config/map/map_projection_loader.param.yaml"/>
 

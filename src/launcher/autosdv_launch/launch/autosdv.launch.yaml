@@ -170,6 +170,16 @@ launch:
     description: "stock (autoware_launch's planning files) or rc (config/planning_rc/: no reversing pull-outs, finer path, the car's curvature). Lab 3 drives with rc"
 
 - arg:
+    name: lanelet2_map_loader_param_path
+    default: "$(find-pkg-share autosdv_launch)/config/map/lanelet2_map_loader.param.yaml"
+    description: "Lanelet2 loader parameters, including centerline sampling distance"
+
+- arg:
+    name: rc_path_config_dir
+    default: "$(find-pkg-share autosdv_launch)/config/planning_rc"
+    description: "RC behavior path planner, path optimizer and velocity smoother parameter directory"
+
+- arg:
     name: ndt_param_file
     default: "$(find-pkg-share autosdv_launch)/config/localization/ndt_scan_matcher/ndt_scan_matcher.param.yaml"
     description: "Built-in NDT's parameter file (pose_source:=ndt); the CUDA matcher reads cuda_ndt_param_file. Lab 3 passes autosdv_lab3's ndt_indoor_robin_w.param.yaml"
@@ -411,6 +421,12 @@ launch:
     -
       name: planning_profile
       value: $(var planning_profile)
+    -
+      name: lanelet2_map_loader_param_path
+      value: $(var lanelet2_map_loader_param_path)
+    -
+      name: rc_path_config_dir
+      value: $(var rc_path_config_dir)
     -
       name: pointcloud_backend
       value: $(var pointcloud_backend)
