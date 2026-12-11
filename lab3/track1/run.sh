@@ -17,7 +17,8 @@ done
 # Keep this launch's parameters available to play_launch and its respawned nodes.
 params=$(mktemp -d "${TMPDIR:-/tmp}/autosdv-track1-live.XXXXXXXX")
 python3 "$lab_dir/track1/planning_params.py" "$map_dir/track.yaml" "$params"
-echo "Launching Car B with CUDA NDT on $map_dir (planning parameters in $params)"
+export FIELD_CAR=${FIELD_CAR:-car_b}
+echo "Launching $FIELD_CAR with CUDA NDT on $map_dir (parameters in $params)"
 exec "$lab_dir/run.sh" --map "$map_dir" \
     "lanelet2_map_loader_param_path:=$params/lanelet2_map_loader.param.yaml" \
-    "rc_path_config_dir:=$params"
+    "rc_path_config_dir:=$params" "rc_corner_config_dir:=$params"

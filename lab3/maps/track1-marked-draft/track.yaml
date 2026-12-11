@@ -4,7 +4,8 @@ frame: map
 forward_path_length_m: 16.0
 # The elevator semicircle is only 3 m long.
 center_line_resolution_m: 0.10
-optimizer_point_interval_m: 0.25
+optimizer_point_interval_m: 0.20
+track1_cornering: true
 # Keep the 0.96 m radius turn resolved even when it is far ahead of the car.
 dense_velocity_smoother_preview: true
 # Integral gain for the nominal RC simulation on the 17.5 m finish straight.
@@ -15,7 +16,7 @@ start_pose:
   y: 0.32
   yaw: 3.141592653589793
 parking_boxes_xmin_xmax_ymin_ymax:
-- [-8.15, -7.05, 1.65, 2.19]      # lanelet 2113
+- [-8.15, -7.06, 1.65, 2.19]      # lanelet 2113
 - [-15.48, -14.76, 1.78, 2.33]    # lanelet 2157
 parking_poses:
 - x: -7.4722      # lanelet 2113
@@ -28,8 +29,8 @@ parking_dwell_s: 3
 turn_area_centre_xy:
 - -22.8
 - -9.0
-# In route order, 2096, 2078 and 2081 cover the entry, arc and first 2 m
-# of the exit. The shared corridor footprint is confined to 2075 and 2099.
+# The elevator entry is on 2215 and the U-turn starts on 2248.
+# The return rejoins the corridor on 2255.
 nominal_turn_area_width_m: 4.0
 temporary_obstacle_xy:
 - -21.2
@@ -64,8 +65,8 @@ speed_subsegment_lengths_in_brief_m:
 assumptions:
 - The parking boxes lie inside their lanelets and the estimated pillar and wall bounds
   from the rebuilt PCD.
-- Each rear-axle goal centers the vehicle footprint halfway along the lanelet centerline
-  and faces the direction of travel.
+- The mapped reference follows both marked rear-axle parking goals in the direction
+  of travel, then returns to the corridor.
 - Segment 4 starts at the straight tangent after the corner and the two distances
   on slide 8. Original marks are retained for comparison.
 - The lanelet file describes a path. Two parking stops require two goal requests and

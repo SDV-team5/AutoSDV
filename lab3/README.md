@@ -35,9 +35,9 @@ Local-projector point cloud and a mapping bag. Its survey frame differs from the
 old loop frame. Register the road geometry and identify the challenge marks in
 the new frame before using the course coordinates for a field run.
 
-### Track 1 on Car B
+### Track 1 on the car
 
-From the repository root on Car B, run the following on the Track 1 branch.
+From the repository root on Car C, run the following on the Track 1 branch.
 Build once after updating the checkout so ROS loads the updated launch files.
 
 ```sh
@@ -45,15 +45,22 @@ git submodule update --init --recursive
 just setup-autoware-data
 just build
 source install/setup.bash
-lab3/track1/run.sh
+./launch.sh
 ```
 
-The launcher starts the real sensors, perception, CUDA NDT and vehicle interface
-on the December 8 MTK map. It reads the centerline spacing, planning horizon,
-optimizer spacing and smoother settings from the marked course. Car B uses its
-Lab 3 actuator calibration and speed limiter. The current global cap is
-6.75 km/h (1.875 m/s). The limiter accepts up to 10 km/h, below the final
-segment's 10.8 km/h target.
+The field launcher selects Car C, CUDA NDT, the car's actuator calibration and
+a 1.8 km/h (0.50 m/s) speed cap. For Car B at that same field speed, use
+`FIELD_CAR=car_b ./launch.sh`. The separate `lab3/track1/run.sh` defaults to
+Car B and the Lab 3 speed-limit file at 6.75 km/h.
+
+The marked OSM contains explicit reference paths through the parking bays,
+elevator and obstacle corridor. When editing those lane boundaries, check the
+reference paths against the new edges. Track 1 samples the behavior path every
+0.10 m and the elastic band and path optimizer every 0.20 m. The optimizer uses
+3 cm of preferred road clearance and a 1 cm hard margin. It checks the vehicle
+footprint at the road edge. The field MPC permits up to 68°/s of tire steering
+at low speed, within the nominal command gate's 1.20 rad/s limit. The parameters
+used by the car and planning simulator are in [cornering.yaml](track1/cornering.yaml).
 
 1. Place the car on the confirmed start mark. In RViz, use **2D Pose Estimate**
    at the car's actual position and heading. Wait for the live LiDAR scan to

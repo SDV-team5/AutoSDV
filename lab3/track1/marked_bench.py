@@ -17,12 +17,23 @@ from course import BOX_SIZE, FRONT, REAR, HALF_WIDTH
 
 
 def sampled_centerline(left, right, resolution):
-    """Model map-loader sampling of the MTK lanelets, which have only boundary ways."""
+    """Sample the midpoint between the two boundaries of a lanelet."""
     if not math.isfinite(resolution) or resolution <= 0.:
         raise ValueError('center_line_resolution_m must be finite and positive')
     length = max(polyline_length(left), polyline_length(right))
     count = max(1, math.ceil(length / resolution)) + 1
     return (resample(left[:, :2], count) + resample(right[:, :2], count)) / 2
+
+
+def reference_centerline(lane, resolution):
+    """Use an authored centerline where the marked map supplies one."""
+    if lane.mapped_centerline is None:
+        return sampled_centerline(lane.left, lane.right, resolution)
+    if not math.isfinite(resolution) or resolution <= 0.:
+        raise ValueError('center_line_resolution_m must be finite and positive')
+    points = lane.mapped_centerline[:, :2]
+    count = max(2, math.ceil(polyline_length(points) / resolution) + 1)
+    return resample(points, count)
 
 
 def course_from_map(folder, track):
@@ -38,7 +49,7 @@ def course_from_map(folder, track):
         chain.append(successors[0])
     centers = [a.centre for a in chain]
     if 'center_line_resolution_m' in track:
-        centers = [sampled_centerline(a.left, a.right, track['center_line_resolution_m']) for a in chain]
+        centers = [reference_centerline(a, track['center_line_resolution_m']) for a in chain]
     p = np.vstack([c[:-1] for c in centers] + [centers[-1][-1:]])
     v = np.concatenate([np.full(len(c)-1, float(a.tags['speed_limit']) / 3.6)
                         for a, c in zip(chain, centers, strict=True)] + [[float(chain[-1].tags['speed_limit']) / 3.6]])

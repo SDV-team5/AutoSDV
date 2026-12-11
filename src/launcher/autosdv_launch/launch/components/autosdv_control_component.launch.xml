@@ -19,6 +19,7 @@
   <arg name="longitudinal_controller_mode" default="pid"/>
   <arg name="use_individual_control_param" default="false"/>
   <arg name="control_profile" default="stock" description="stock (autoware_launch's files) or rc (config/control_rc/: copies Lab 3 teams tune)"/>
+  <arg name="rc_corner_config_dir" default=""/>
   <arg name="lon_controller_param_path"
        default="$(find-pkg-share autosdv_launch)/config/control/autoware/longitudinal/$(var longitudinal_controller_mode).param.yaml"/>
   <arg name="use_aeb_autoware_state_check" default="true"/>
@@ -39,6 +40,8 @@
 
   <let name="latlon_controller_param_path_dir" value="$(var vehicle_id)" if="$(var use_individual_control_param)"/>
   <let name="latlon_controller_param_path_dir" value="" unless="$(var use_individual_control_param)"/>
+  <let name="lateral_config_dir" value="$(eval &quot;'$(find-pkg-share autosdv_launch)/config/control_rc' if '$(var control_profile)' == 'rc' else '$(find-pkg-share autoware_launch)/config/control/trajectory_follower/$(var latlon_controller_param_path_dir)/lateral'&quot;)"/>
+  <let name="lateral_config_dir" value="$(var rc_corner_config_dir)" if="$(eval &quot;'$(var rc_corner_config_dir)' != '' and '$(var lateral_controller_mode)' == 'mpc'&quot;)"/>
 
   <include file="$(find-pkg-share tier4_control_launch)/launch/control.launch.xml">
     <!-- option -->
@@ -52,7 +55,7 @@
     <arg name="trajectory_follower_node_param_path" value="$(find-pkg-share autoware_launch)/config/control/trajectory_follower/trajectory_follower_node.param.yaml"/>
     <arg
       name="lat_controller_param_path"
-      value="$(eval &quot;'$(find-pkg-share autosdv_launch)/config/control_rc/$(var lateral_controller_mode).param.yaml' if '$(var control_profile)' == 'rc' else '$(find-pkg-share autoware_launch)/config/control/trajectory_follower/$(var latlon_controller_param_path_dir)/lateral/$(var lateral_controller_mode).param.yaml'&quot;)"
+      value="$(var lateral_config_dir)/$(var lateral_controller_mode).param.yaml"
     />
     <arg name="lon_controller_param_path" value="$(var lon_controller_param_path)"/>
     <arg name="lateral_controller_mode" value="$(var lateral_controller_mode)"/>
@@ -63,7 +66,7 @@
     <arg name="nearest_search_param_path" value="$(find-pkg-share autoware_launch)/config/control/common/nearest_search.param.yaml"/>
 
     <!-- package param path -->
-    <arg name="vehicle_cmd_gate_param_path" value="$(find-pkg-share autoware_launch)/config/control/vehicle_cmd_gate/vehicle_cmd_gate.param.yaml"/>
+    <arg name="vehicle_cmd_gate_param_path" value="$(eval &quot;'$(var rc_corner_config_dir)' or '$(find-pkg-share autoware_launch)/config/control/vehicle_cmd_gate'&quot;)/vehicle_cmd_gate.param.yaml"/>
     <arg name="control_command_gate_param_path" value="$(find-pkg-share autoware_launch)/config/control/control_command_gate/control_command_gate.param.yaml"/>
     <arg name="lane_departure_checker_param_path" value="$(eval &quot;'$(find-pkg-share autosdv_launch)/config/control_rc/lane_departure_checker.param.yaml' if '$(var control_profile)' == 'rc' else '$(find-pkg-share autoware_launch)/config/control/lane_departure_checker/lane_departure_checker.param.yaml'&quot;)"/>
     <arg name="control_validator_param_path" value="$(eval &quot;'$(find-pkg-share autosdv_launch)/config/control_rc/control_validator.param.yaml' if '$(var control_profile)' == 'rc' else '$(find-pkg-share autoware_launch)/config/control/control_validator/control_validator.param.yaml'&quot;)"/>

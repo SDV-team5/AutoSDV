@@ -48,6 +48,8 @@
   <arg name="rc_velocity_smoother_param_path" default="$(find-pkg-share autosdv_launch)/config/planning_rc/velocity_smoother.param.yaml"/>
   <arg name="rc_behavior_path_param_path" default="$(find-pkg-share autosdv_launch)/config/planning_rc/behavior_path_planner.param.yaml"/>
   <arg name="rc_path_optimizer_param_path" default="$(find-pkg-share autosdv_launch)/config/planning_rc/path_optimizer.param.yaml"/>
+  <arg name="rc_corner_config_dir" default=""/>
+  <let name="use_stock_control_component" value="$(eval &quot;'$(var rc_corner_config_dir)' == ''&quot;)"/>
   <arg name="rc_lanelet2_loader_param_path" default="" description="Optional simulator-only lanelet loader parameters"/>
   <let name="use_stock_map_component" value="$(eval &quot;'$(var rc_lanelet2_loader_param_path)' == ''&quot;)"/>
 
@@ -63,6 +65,7 @@
     <arg name="launch_localization" value="false"/>
     <arg name="launch_perception" value="false"/>
     <arg name="launch_planning" value="false"/>   <!-- composed below, with the raised caps -->
+    <arg name="launch_control" value="$(var use_stock_control_component)"/>
     <arg name="launch_map" value="$(var use_stock_map_component)"/>
     <arg name="launch_vehicle_interface" value="false"/>
     <arg name="system_run_mode" value="planning_simulation"/>
@@ -73,6 +76,15 @@
     <arg name="is_simulation" value="true"/>
     <arg name="use_sim_time" value="true"/>
     <arg name="rviz" value="$(var rviz)"/>
+  </include>
+
+  <include file="$(find-pkg-share autosdv_launch)/launch/components/autosdv_control_component.launch.xml" unless="$(var use_stock_control_component)">
+    <arg name="rc_corner_config_dir" value="$(var rc_corner_config_dir)"/>
+    <arg name="control_profile" value="stock"/>
+    <arg name="lon_controller_param_path" value="$(find-pkg-share autoware_launch)/config/control/trajectory_follower/longitudinal/pid.param.yaml"/>
+    <arg name="vehicle_model" value="$(var vehicle_model)"/>
+    <arg name="vehicle_id" value="$(var vehicle_id)"/>
+    <arg name="use_sim_time" value="true"/>
   </include>
 
   <!-- Use the same tier4 map launch and files as stock, with a finer centerline for RC turns. -->
@@ -100,6 +112,7 @@
     <arg name="rc_velocity_smoother_param_path" value="$(var rc_velocity_smoother_param_path)"/>
     <arg name="rc_behavior_path_param_path" value="$(var rc_behavior_path_param_path)"/>
     <arg name="rc_path_optimizer_param_path" value="$(var rc_path_optimizer_param_path)"/>
+    <arg name="rc_corner_config_dir" value="$(var rc_corner_config_dir)"/>
     <arg name="planning_input_objects_topic_name" value="$(var planning_input_objects_topic_name)"/>
     <arg name="module_preset" value="default"/>
     <arg name="enable_all_modules_auto_mode" value="false"/>

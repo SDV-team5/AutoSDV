@@ -10,12 +10,12 @@ import numpy as np
 import pytest
 import yaml
 
-from autosdv_lab3.route import point_in_polygon, read_lanelets, resample
+from autosdv_lab3.route import nearest_on_polyline, point_in_polygon, read_lanelets
 from autosdv_waypoint_lab.kinematic_bench import run
 from autosdv_waypoint_lab.tracker_api import VehicleGeometry
 from bench import MissionTracker, assess, clearance, footprint
 from course import END, PARK_BOX, TURN_BOX, bench_path, write_map
-from marked_bench import sampled_centerline
+from marked_bench import reference_centerline, sampled_centerline
 import ros_sim
 from ros_sim import planner_crash, planner_stack, settled_at_start
 
@@ -26,6 +26,7 @@ def test_live_launcher_uses_marked_geometry_and_lab3_car_settings(tmp_path):
     launcher.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\n')
     launcher.chmod(0o755)
     env = dict(os.environ, PATH=f'{tmp_path}:{os.environ["PATH"]}', TMPDIR=str(tmp_path), DISPLAY='')
+    env.pop('FIELD_CAR', None)
 
     def arguments(script):
         text = subprocess.check_output([ros_sim.ROOT / script], cwd=tmp_path, env=env, text=True)
@@ -36,24 +37,43 @@ def test_live_launcher_uses_marked_geometry_and_lab3_car_settings(tmp_path):
 
     baseline = arguments('lab3/run.sh')
     live = arguments('lab3/track1/run.sh')
+    field = arguments('launch.sh')
     course = ros_sim.ROOT / 'lab3/maps/track1-marked-draft'
     assert Path(baseline.pop('map_path')) == ros_sim.ROOT / 'lab3/map'
     assert Path(live.pop('map_path')) == course
     loader = Path(live.pop('lanelet2_map_loader_param_path'))
     geometry = Path(live.pop('rc_path_config_dir'))
-    assert live == baseline
-    assert live['vehicle_id'] == 'car_b' and live['pose_source'] == 'cuda_ndt'
+    assert Path(live.pop('rc_corner_config_dir')) == geometry
+    assert live.pop('vehicle_id') == 'car_b' and baseline.pop('vehicle_id') == 'car_c'
+    assert live == baseline and live['pose_source'] == 'cuda_ndt'
     assert live['use_speed_limit'] == 'true'
+    field_params = Path(field['rc_corner_config_dir'])
+    assert field['vehicle_id'] == 'car_c' and field['pose_source'] == 'cuda_ndt'
+    assert Path(field['map_path']) == course and field['planning_profile'] == 'rc'
+    assert field['use_sim_time'] == 'false' and field['use_speed_limit'] == 'true'
+    assert yaml.safe_load(Path(field['speed_limit_config']).read_text())['max_speed_kmh'] == 1.8
+    assert Path(field['lanelet2_map_loader_param_path']) == field_params / loader.name
+    assert Path(field['rc_path_config_dir']) == field_params
 
     def params(path):
         return yaml.safe_load(path.read_text())['/**']['ros__parameters']
 
     track = yaml.safe_load((course / 'track.yaml').read_text())
+    for path in geometry.glob('*.param.yaml'):
+        assert params(field_params / path.name) == params(path)
     assert params(loader)['center_line_resolution'] == track['center_line_resolution_m']
+    assert params(loader)['use_waypoints'] is False
     behavior = params(geometry / 'behavior_path_planner.param.yaml')
     assert behavior['forward_path_length'] == track['forward_path_length_m']
     optimizer = params(geometry / 'path_optimizer.param.yaml')
     assert optimizer['mpt']['common']['delta_arc_length'] == track['optimizer_point_interval_m']
+    assert optimizer['mpt']['clearance']['soft_clearance_from_road'] == .03
+    assert optimizer['mpt']['collision_free_constraints']['option']['hard_constraint']
+    assert optimizer['mpt']['option']['steer_limit_constraint']
+    assert optimizer['option']['enable_outside_drivable_area_stop']
+    assert params(geometry / 'drivable_area_expansion.param.yaml')['dynamic_expansion']['enabled'] is False
+    assert params(geometry / 'mpc.param.yaml')['steer_rate_lim_dps_list_by_curvature'][-1] == 68.
+    assert params(geometry / 'vehicle_cmd_gate.param.yaml')['nominal']['steer_rate_lim_for_steer_cmd'][0] == 1.2
     smoother = params(geometry / 'velocity_smoother.param.yaml')
     assert smoother['sparse_min_interval_distance'] == smoother['dense_min_interval_distance']
 
@@ -140,12 +160,54 @@ def test_marked_parking_targets_fit_assigned_lanelets(marked_track):
         assert all(point_in_polygon(x, y, lane.polygon) for x in (xmin, xmax) for y in (ymin, ymax))
         body = footprint(**pose)
         assert clearance(body, bay) > 0
-        center = sampled_centerline(lane.left, lane.right, marked_track['center_line_resolution_m'])
-        quarters = resample(center, 5)
-        np.testing.assert_allclose(np.mean(body, axis=0), quarters[2], atol=.01)
-        direction = quarters[3] - quarters[1]
+        center = reference_centerline(lane, marked_track['center_line_resolution_m'])
+        goal = np.array([[pose['x'], pose['y']]])
+        assert np.linalg.norm(nearest_on_polyline(goal, center) - goal) < .01
+        i = np.linalg.norm(center - goal, axis=1).argmin()
+        direction = center[i+1] - center[i-1]
         heading = [math.cos(pose['yaw']), math.sin(pose['yaw'])]
         assert np.dot(heading, direction) / np.linalg.norm(direction) > .99
+
+
+def test_marked_reference_fits_lanelets_and_field_steering_limits():
+    # Use the published centerline ways and the car's body dimensions. A direct
+    # chord across successive bays or the elevator entrance must fail this check.
+    lanes = read_lanelets(ros_sim.ROOT / 'lab3/maps/track1-marked-draft/lanelet2_map.osm')
+    order = (2106, 2113, 2150, 2136, 2157, 2177, 2170, 2222, 2215, 2248, 2331,
+             2345, 2338, 2306, 2255, 2355, 2352, 2368, 2365, 2371, 2087, 2090, 2093)
+    chain = [lanes[k] for k in order]
+    # The final straight uses the ordinary boundary-derived centerline.
+    curves = [lane.mapped_centerline[:, :2] if lane.mapped_centerline is not None
+              else reference_centerline(lane, .10) for lane in chain]
+    for i, (prev, cur) in enumerate(zip(chain, chain[1:])):
+        assert cur.follows(prev)
+        np.testing.assert_allclose(curves[i][-1], curves[i+1][0], atol=.0001)
+    points = np.vstack([curve[:-1] for curve in curves] + [curves[-1][-1:]])
+    steps = np.diff(points, axis=0)
+    ds = np.linalg.norm(steps, axis=1)
+    curvature = 2 * np.cross(steps[:-1], steps[1:]) / (
+        ds[:-1] * ds[1:] * np.linalg.norm(points[2:] - points[:-2], axis=1))
+    vehicle = VehicleGeometry()
+    steer = np.arctan(vehicle.wheel_base * curvature)
+    assert np.abs(steer).max() <= vehicle.max_steer_angle
+    rate_at_field_speed = np.rad2deg(abs(np.diff(steer))) * .5 / ds[1:-1]
+    assert rate_at_field_speed.max() < 30.
+
+    # Test complete body edges against contiguous lanelets at every sampled pose.
+    centers = [reference_centerline(lane, .05)[:-1] for lane in chain]
+    reference = np.vstack(centers)
+    dx, dy = np.gradient(reference, axis=0).T
+    yaw = np.arctan2(dy, dx)
+    owner = np.repeat(np.arange(len(chain)), [len(c) for c in centers])
+    for i in range(len(chain)):
+        use = (owner == i)
+        use[:10] = use[-10:] = False   # open ends of this portion of the route
+        rect = np.array([footprint(x, y, a) for (x, y), a in zip(reference[use], yaw[use])])
+        rect = rect[:, [0, 1, 3, 2, 0]]
+        edges = rect[:, :-1, None] + np.diff(rect, axis=1)[:, :, None] * np.linspace(0, 1, 9)[None, None, :, None]
+        polygons = [lane.polygon for lane in chain[max(0, i-2):i+3]]
+        assert all(any(point_in_polygon(x, y, poly) for poly in polygons)
+                   for x, y in edges.reshape(-1, 2)), f'footprint crosses the road edge near {order[i]}'
 
 
 def test_parking_stall_requires_continuous_stationary_odometry_outside_bay(marked_track):

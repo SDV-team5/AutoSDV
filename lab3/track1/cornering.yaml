@@ -1,0 +1,39 @@
+# Track 1 overrides to the installed Autoware 1.5 / RC parameter files.
+lanelet2_map_loader:
+  use_waypoints: false                  # honor explicit centerline ways as lane reference paths
+behavior_path_planner:
+  input_path_interval: 0.10
+  output_path_interval: 0.10
+  refine_goal_search_radius_range: 0.60  # connect to a bay within its final approach
+drivable_area_expansion:
+  dynamic_expansion.enabled: false      # the surveyed lane boundaries define the corridor
+elastic_band_smoother:
+  common.output_delta_arc_length: 0.10
+  elastic_band.common.delta_arc_length: 0.20
+  elastic_band.common.num_points: 110   # 16 m forward and 5 m behind
+  elastic_band.clearance.clearance_for_joint: 0.03
+  elastic_band.clearance.clearance_for_smooth: 0.03
+path_optimizer:
+  mpt.common.num_points: 110
+  mpt.clearance.soft_clearance_from_road: 0.03
+  mpt.clearance.hard_clearance_from_road: 0.01
+  mpt.avoidance.min_drivable_width: 0.04
+  mpt.weight.lat_error_weight: 4.0
+  mpt.weight.yaw_error_weight: 0.5
+  mpt.option.steer_limit_constraint: true
+  mpt.collision_free_constraints.option.hard_constraint: true
+  option.enable_outside_drivable_area_stop: true
+  option.use_footprint_polygon_for_outside_drivable_area_check: true
+velocity_smoother:
+  curvature_calculation_distance: 0.4
+  min_curve_velocity: 0.25              # allow deceleration before steering reversals
+  steering_angle_rate_limits: [30.0, 30.0, 10.5, 3.5]  # deg/s for speed planning
+mpc:
+  # A four-sample half-window at 0.1 m resolves successive bends.
+  curvature_smoothing_num_traj: 4
+  curvature_smoothing_num_ref_steer: 4
+  steer_rate_lim_dps_list_by_curvature: [40.0, 50.0, 68.0]
+  steer_rate_lim_dps_list_by_velocity: [68.0, 50.0, 40.0]
+vehicle_cmd_gate:
+  # rad/s. Keep the higher-speed entries and the more restrictive transition limits.
+  nominal.steer_rate_lim_for_steer_cmd: [1.20, 1.20, 1.0, 0.8]

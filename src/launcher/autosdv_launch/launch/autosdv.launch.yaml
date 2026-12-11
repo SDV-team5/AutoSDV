@@ -180,6 +180,11 @@ launch:
     description: "RC behavior path planner, path optimizer and velocity smoother parameter directory"
 
 - arg:
+    name: rc_corner_config_dir
+    default: ""
+    description: "Optional Track 1 drivable area, elastic band, MPC and command gate parameter directory"
+
+- arg:
     name: ndt_param_file
     default: "$(find-pkg-share autosdv_launch)/config/localization/ndt_scan_matcher/ndt_scan_matcher.param.yaml"
     description: "Built-in NDT's parameter file (pose_source:=ndt); the CUDA matcher reads cuda_ndt_param_file. Lab 3 passes autosdv_lab3's ndt_indoor_robin_w.param.yaml"
@@ -427,6 +432,9 @@ launch:
     -
       name: rc_path_config_dir
       value: $(var rc_path_config_dir)
+    -
+      name: rc_corner_config_dir
+      value: $(var rc_corner_config_dir)
     -
       name: pointcloud_backend
       value: $(var pointcloud_backend)

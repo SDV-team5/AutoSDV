@@ -138,6 +138,7 @@ class Lanelet:
     right_ends: Tuple[str, str]
     tags: Dict[str, str]
     centre: np.ndarray = field(default=None)
+    mapped_centerline: Optional[np.ndarray] = None
 
     def __post_init__(self):
         self.centre = centreline(self.left, self.right)
@@ -202,7 +203,13 @@ def _lanelets(root, osm_path: str) -> Dict[int, Lanelet]:
                                'local_x/local_y (projector_type: Local needs them)')
             bounds.append((np.array([nodes[r] for r in refs]), (refs[0], refs[-1])))
         lid = int(rel.get('id'))
-        out[lid] = Lanelet(lid, bounds[0][0], bounds[1][0], bounds[0][1], bounds[1][1], tags)
+        lane = Lanelet(lid, bounds[0][0], bounds[1][0], bounds[0][1], bounds[1][1], tags)
+        if 'centerline' in roles:
+            refs = ways.get(roles['centerline'], [])
+            if len(refs) < 2 or any(ref not in nodes for ref in refs):
+                raise MapError(f'lanelet {lid}: invalid mapped centerline')
+            lane.mapped_centerline = np.array([nodes[ref] for ref in refs])
+        out[lid] = lane
     if not out:
         raise MapError(f'{osm_path}: no road lanelets')
     return out

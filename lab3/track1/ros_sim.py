@@ -16,7 +16,8 @@ from bench import DWELL, STOPPED, assess, clearance, footprint, save_results
 from course import BOX_SIZE, BOX_X, BOX_Y, END, PARK_BOX, PARK_GOAL, write_map
 from autosdv_lab3.route import AdApi, Leg
 from planning_params import (
-    write_behavior_params, write_map_loader_params, write_optimizer_params, write_smoother_params,
+    write_behavior_params, write_cornering_params, write_map_loader_params, write_optimizer_params,
+    write_smoother_params,
 )
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -469,6 +470,9 @@ def main():
         except ValueError as error:
             ap.error(str(error))
         launch_args.append(f'rc_behavior_path_param_path:={planner_file}')
+    if marked and marked.get('track1_cornering'):
+        write_cornering_params(ROOT / 'src/launcher/autosdv_launch/config', out)
+        launch_args.append(f'rc_corner_config_dir:={out}')
     # No other simulation or car may receive this run's route, limit or object messages.
     rclpy.init()
     node = rclpy.create_node('track1_corridor_test', parameter_overrides=[Parameter('use_sim_time', value=True)])

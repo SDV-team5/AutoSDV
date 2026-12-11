@@ -56,6 +56,36 @@ def write_behavior_params(defaults, out, forward_length):
     return path
 
 
+def write_cornering_params(config, out, enabled=True):
+    """Apply the corridor tuning to complete ROS parameter files, preserving other limits."""
+    from ament_index_python.packages import get_package_share_directory
+
+    upstream = Path(get_package_share_directory('autoware_launch')) / 'config'
+    lane = upstream / 'planning/scenario_planning/lane_driving'
+    sources = {
+        'lanelet2_map_loader': out / 'lanelet2_map_loader.param.yaml',
+        'behavior_path_planner': out / 'behavior_path_planner.param.yaml',
+        'path_optimizer': out / 'path_optimizer.param.yaml',
+        'velocity_smoother': out / 'velocity_smoother.param.yaml',
+        'drivable_area_expansion': lane / 'behavior_planning/behavior_path_planner/drivable_area_expansion.param.yaml',
+        'elastic_band_smoother': lane / 'motion_planning/path_smoother/elastic_band_smoother.param.yaml',
+        'mpc': config / 'control_rc/mpc.param.yaml',
+        'vehicle_cmd_gate': upstream / 'control/vehicle_cmd_gate/vehicle_cmd_gate.param.yaml',
+    }
+    tuning = yaml.safe_load(Path(__file__).with_name('cornering.yaml').read_text()) if enabled else {}
+    for name, source in sources.items():
+        params = yaml.safe_load(source.read_text())
+        for key, value in tuning.get(name, {}).items():
+            parent = params['/**']['ros__parameters']
+            *sections, field = key.split('.')
+            for section in sections:
+                parent = parent[section]
+            if field not in parent:
+                raise ValueError(f'{source}: unknown ROS parameter {key}')
+            parent[field] = value
+        (out / source.name).write_text(yaml.safe_dump(params))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('track', type=Path, help='marked Track 1 track.yaml')
@@ -69,6 +99,7 @@ def main():
     write_behavior_params(rc / 'behavior_path_planner.param.yaml', args.out, track['forward_path_length_m'])
     write_optimizer_params(rc / 'path_optimizer.param.yaml', args.out, track['optimizer_point_interval_m'])
     write_smoother_params(rc / 'velocity_smoother.param.yaml', args.out, track['dense_velocity_smoother_preview'])
+    write_cornering_params(config, args.out, enabled=track.get('track1_cornering', False))
 
 
 if __name__ == '__main__':
