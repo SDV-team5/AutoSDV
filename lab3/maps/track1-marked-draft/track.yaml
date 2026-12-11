@@ -15,21 +15,15 @@ start_pose:
   y: 0.32
   yaw: 3.141592653589793
 parking_boxes_xmin_xmax_ymin_ymax:
-- - -11.35
-  - -4.3
-  - 1.65
-  - 2.48
-- - -19.55
-  - -12.6
-  - 1.65
-  - 2.48
+- [-8.15, -7.05, 1.65, 2.19]      # lanelet 2113
+- [-15.48, -14.76, 1.78, 2.33]    # lanelet 2157
 parking_poses:
-- x: -8.5
-  y: 1.95
-  yaw: 3.141592653589793
-- x: -15.9
-  y: 1.95
-  yaw: 3.141592653589793
+- x: -7.4722      # lanelet 2113
+  y: 1.8948
+  yaw: -3.118331
+- x: -14.9691     # lanelet 2157
+  y: 2.0601
+  yaw: -3.131271
 parking_dwell_s: 3
 turn_area_centre_xy:
 - -22.8
@@ -68,9 +62,10 @@ speed_subsegment_lengths_in_brief_m:
 - 10.0
 - 17.5
 assumptions:
-- Parking box coordinates approximate the inside pillar corners and back wall in the
-  rebuilt PCD.
-- Parking poses are provisional targets inside the two indicated recesses.
+- The parking boxes lie inside their lanelets and the estimated pillar and wall bounds
+  from the rebuilt PCD.
+- Each rear-axle goal centers the vehicle footprint halfway along the lanelet centerline
+  and faces the direction of travel.
 - Segment 4 starts at the straight tangent after the corner and the two distances
   on slide 8. Original marks are retained for comparison.
 - The lanelet file describes a path. Two parking stops require two goal requests and

@@ -60,9 +60,9 @@ segment's 10.8 km/h target.
    align with the mapped walls. The draft start faces along negative map X.
 2. In a second terminal with the same workspace sourced, run
    `lab3/record_lap.sh` before sending the first goal.
-3. Set a **2D Goal Pose** for the first confirmed parking bay and check the
-   planned path. Select **Auto** in the Autoware panel when available. At
-   arrival, hold for 3 s, then clear the route and repeat for the second bay.
+3. Set a **2D Goal Pose** for the first parking bay on lanelet `2113` and check
+   the planned path. Select **Auto** in the Autoware panel when available. At
+   arrival, hold for 3 s, then clear the route and repeat on lanelet `2157`.
    After that dwell, set the finish goal, check the planned U-turn and engage
    the final leg. The operator supplies each goal. The car uses its live
    perception for the removable obstacle.

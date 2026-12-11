@@ -10,10 +10,10 @@ import numpy as np
 import pytest
 import yaml
 
-from autosdv_lab3.route import read_lanelets
+from autosdv_lab3.route import point_in_polygon, read_lanelets, resample
 from autosdv_waypoint_lab.kinematic_bench import run
 from autosdv_waypoint_lab.tracker_api import VehicleGeometry
-from bench import MissionTracker, assess
+from bench import MissionTracker, assess, clearance, footprint
 from course import END, PARK_BOX, TURN_BOX, bench_path, write_map
 from marked_bench import sampled_centerline
 import ros_sim
@@ -126,13 +126,36 @@ def test_goal_planner_and_horizon_readback(monkeypatch, centerline, requested, e
             ros_sim.verify_goal_planner(None, centerline, requested)
 
 
-def test_parking_stall_requires_continuous_stationary_odometry_outside_bay():
-    bay = [-19.55, -12.6, 1.65, 2.48]
+@pytest.fixture
+def marked_track():
+    return yaml.safe_load((ros_sim.ROOT / 'lab3/maps/track1-marked-draft/track.yaml').read_text())
+
+
+def test_marked_parking_targets_fit_assigned_lanelets(marked_track):
+    lanes = read_lanelets(ros_sim.ROOT / 'lab3/maps/track1-marked-draft/lanelet2_map.osm')
+    bays = marked_track['parking_boxes_xmin_xmax_ymin_ymax']
+    for lane_id, pose, bay in zip((2113, 2157), marked_track['parking_poses'], bays, strict=True):
+        lane = lanes[lane_id]
+        xmin, xmax, ymin, ymax = bay
+        assert all(point_in_polygon(x, y, lane.polygon) for x in (xmin, xmax) for y in (ymin, ymax))
+        body = footprint(**pose)
+        assert clearance(body, bay) > 0
+        center = sampled_centerline(lane.left, lane.right, marked_track['center_line_resolution_m'])
+        quarters = resample(center, 5)
+        np.testing.assert_allclose(np.mean(body, axis=0), quarters[2], atol=.01)
+        direction = quarters[3] - quarters[1]
+        heading = [math.cos(pose['yaw']), math.sin(pose['yaw'])]
+        assert np.dot(heading, direction) / np.linalg.norm(direction) > .99
+
+
+def test_parking_stall_requires_continuous_stationary_odometry_outside_bay(marked_track):
+    bay = marked_track['parking_boxes_xmin_xmax_ymin_ymax'][1]
+    pose = marked_track['parking_poses'][1]
     rows = [(i/10, -14.79, 1.36, 2.72, 0., True) for i in range(101)]
     assert ros_sim.stalled_outside_bay(rows, 0., bay)
     assert not ros_sim.stalled_outside_bay(rows, 1., bay)
     assert not ros_sim.stalled_outside_bay(rows[:20] + rows[30:], 0., bay)
-    assert not ros_sim.stalled_outside_bay([(t, -15.9, 1.95, math.pi, v, present)
+    assert not ros_sim.stalled_outside_bay([(t, pose['x'], pose['y'], pose['yaw'], v, present)
                                            for t, _, _, _, v, present in rows], 0., bay)
 
 
