@@ -28,6 +28,6 @@ exec play_launch launch autosdv_launch autosdv.launch.yaml \
     "pointcloud_map_filter_param_path:=$cfg/pointcloud_map_filter_indoor.param.yaml" \
     planning_profile:=rc \
     use_speed_limit:=true \
-    "speed_limit_config:=$PWD/src/planning/autosdv_speed_limit/config/speed_limit.yaml" \
+    "speed_limit_config:=${FIELD_SPEED_CONFIG:-$PWD/src/planning/autosdv_speed_limit/config/speed_limit.yaml}" \
     rviz:=$rviz \
     rviz_respawn:=true "$@"

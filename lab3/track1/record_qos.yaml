@@ -1,0 +1,11 @@
+/tf_static: &latched
+  history: keep_last
+  depth: 10
+  reliability: reliable
+  durability: transient_local
+/map/vector_map: *latched
+/map/pointcloud_map: *latched
+/planning/mission_planning/route: *latched
+/diagnostics_graph/struct: *latched
+/autosdv/actuator_node/debug/mode: *latched
+/autosdv/actuator_node/debug/esc_state: *latched

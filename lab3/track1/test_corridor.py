@@ -5,6 +5,7 @@ from pathlib import Path
 import subprocess
 import sys
 from types import SimpleNamespace
+import xml.etree.ElementTree as ET
 
 import numpy as np
 import pytest
@@ -15,7 +16,9 @@ from autosdv_waypoint_lab.kinematic_bench import run
 from autosdv_waypoint_lab.tracker_api import VehicleGeometry
 from bench import MissionTracker, assess, clearance, footprint
 from course import END, PARK_BOX, TURN_BOX, bench_path, write_map
-from marked_bench import reference_centerline, sampled_centerline
+from follow_line import checked_curvatures, prepare_map
+from marked_bench import outside_road, reference_centerline, road_chain, sampled_centerline
+from watch_localization import Watch
 import ros_sim
 from ros_sim import planner_crash, planner_stack, settled_at_start
 
@@ -27,9 +30,10 @@ def test_live_launcher_uses_marked_geometry_and_lab3_car_settings(tmp_path):
     launcher.chmod(0o755)
     env = dict(os.environ, PATH=f'{tmp_path}:{os.environ["PATH"]}', TMPDIR=str(tmp_path), DISPLAY='')
     env.pop('FIELD_CAR', None)
+    env.pop('FIELD_SPEED_CONFIG', None)
 
-    def arguments(script):
-        text = subprocess.check_output([ros_sim.ROOT / script], cwd=tmp_path, env=env, text=True)
+    def arguments(script, *args):
+        text = subprocess.check_output([ros_sim.ROOT / script, *args], cwd=tmp_path, env=env, text=True)
         lines = text.splitlines()
         index = lines.index('launch')
         assert lines[index + 1:index + 3] == ['autosdv_launch', 'autosdv.launch.yaml']
@@ -44,16 +48,36 @@ def test_live_launcher_uses_marked_geometry_and_lab3_car_settings(tmp_path):
     loader = Path(live.pop('lanelet2_map_loader_param_path'))
     geometry = Path(live.pop('rc_path_config_dir'))
     assert Path(live.pop('rc_corner_config_dir')) == geometry
-    assert live.pop('vehicle_id') == 'car_b' and baseline.pop('vehicle_id') == 'car_c'
+    assert live.pop('vehicle_id') == baseline.pop('vehicle_id') == 'car_c'
+    assert live.pop('centerline_goals') == 'true' and live.pop('use_sim_time') == 'false'
+    assert yaml.safe_load(Path(live.pop('speed_limit_config')).read_text())['max_speed_kmh'] == 1.8
+    baseline.pop('speed_limit_config')
     assert live == baseline and live['pose_source'] == 'cuda_ndt'
     assert live['use_speed_limit'] == 'true'
     field_params = Path(field['rc_corner_config_dir'])
     assert field['vehicle_id'] == 'car_c' and field['pose_source'] == 'cuda_ndt'
+    assert field['centerline_goals'] == 'true'
     assert Path(field['map_path']) == course and field['planning_profile'] == 'rc'
     assert field['use_sim_time'] == 'false' and field['use_speed_limit'] == 'true'
     assert yaml.safe_load(Path(field['speed_limit_config']).read_text())['max_speed_kmh'] == 1.8
     assert Path(field['lanelet2_map_loader_param_path']) == field_params / loader.name
     assert Path(field['rc_path_config_dir']) == field_params
+    alternate = tmp_path / 'alternate'
+    alternate.mkdir()
+    with pytest.raises(subprocess.CalledProcessError):
+        arguments('launch.sh', '--map', 'alternate')
+    for name in ('lanelet2_map.osm', 'pointcloud_map.pcd', 'map_projector_info.yaml', 'track.yaml'):
+        (alternate / name).symlink_to(course / name)
+    assert arguments('launch.sh', '--map', 'alternate')['map_path'] == str(alternate)
+    for version in ('v2.1', 'v2.1-trial', 'v2.2'):
+        selected = arguments('launch.sh', '--map', version)
+        assert Path(selected['map_path']) == course.parent / ('track1-' + version)
+        assert selected['vehicle_id'] == 'car_c'
+    with pytest.raises(subprocess.CalledProcessError):
+        arguments('launch.sh', '--map', 'unknown')
+    env['FIELD_CAR'] = 'car_b'
+    with pytest.raises(subprocess.CalledProcessError):
+        arguments('lab3/track1/run.sh')
 
     def params(path):
         return yaml.safe_load(path.read_text())['/**']['ros__parameters']
@@ -65,10 +89,18 @@ def test_live_launcher_uses_marked_geometry_and_lab3_car_settings(tmp_path):
     assert params(loader)['use_waypoints'] is False
     behavior = params(geometry / 'behavior_path_planner.param.yaml')
     assert behavior['forward_path_length'] == track['forward_path_length_m']
+    velocity = params(geometry / 'behavior_velocity_planner.param.yaml')
+    assert velocity['behavior_output_path_interval'] == behavior['output_path_interval']
+    stop = params(geometry / 'stop_line.param.yaml')['stop_line']
+    assert stop['stop_duration_sec'] >= track['parking_dwell_s']
+    assert .41 < stop['hold_stop_margin_distance'] <= .5
     optimizer = params(geometry / 'path_optimizer.param.yaml')
     assert optimizer['mpt']['common']['delta_arc_length'] == track['optimizer_point_interval_m']
     assert optimizer['mpt']['clearance']['soft_clearance_from_road'] == .03
-    assert optimizer['mpt']['collision_free_constraints']['option']['hard_constraint']
+    bounds = optimizer['mpt']['collision_free_constraints']['option']
+    assert bounds['soft_constraint'] and not bounds['hard_constraint']
+    assert optimizer['mpt']['weight']['soft_collision_free_weight'] == 100.
+    assert optimizer['option']['use_footprint_polygon_for_outside_drivable_area_check']
     assert optimizer['mpt']['option']['steer_limit_constraint']
     assert optimizer['option']['enable_outside_drivable_area_stop']
     assert params(geometry / 'drivable_area_expansion.param.yaml')['dynamic_expansion']['enabled'] is False
@@ -76,6 +108,100 @@ def test_live_launcher_uses_marked_geometry_and_lab3_car_settings(tmp_path):
     assert params(geometry / 'vehicle_cmd_gate.param.yaml')['nominal']['steer_rate_lim_for_steer_cmd'][0] == 1.2
     smoother = params(geometry / 'velocity_smoother.param.yaml')
     assert smoother['sparse_min_interval_distance'] == smoother['dense_min_interval_distance']
+
+    env.pop('FIELD_CAR')
+    follow = arguments('launch.sh', '--follow-line', '--map', 'v2.1')
+    prepared = Path(follow['rc_corner_config_dir'])
+    assert Path(follow['map_path']) == prepared / 'map'
+    assert follow['centerline_goals'] == 'true' and follow['vehicle_id'] == 'car_c'
+    assert params(prepared / 'mpc.param.yaml')['mpc_weight_lat_error'] == 8.
+    planned = params(prepared / 'path_optimizer.param.yaml')
+    assert planned['mpt']['weight']['lat_error_weight'] == 12.
+    assert planned['option'] == optimizer['option']
+    assert planned['mpt']['option'] == optimizer['mpt']['option']
+    for name in ('stop_line', 'vehicle_cmd_gate', 'behavior_velocity_planner'):
+        assert params(prepared / f'{name}.param.yaml') == params(geometry / f'{name}.param.yaml')
+    with pytest.raises(subprocess.CalledProcessError):
+        arguments('launch.sh', '--map', 'draft', '--follow-line')
+
+
+@pytest.mark.parametrize('version', ['v2.1', 'v2.1-trial', 'v2.2'])
+def test_follow_line_changes_only_tight_lane_speed_limits(version, tmp_path):
+    source = ros_sim.map_directory(version)
+    original = (source / 'lanelet2_map.osm').read_bytes()
+    out = prepare_map(source, tmp_path / 'rehearsal')
+    expected = ET.fromstring(original)
+    bends = {2489, 2498, 2462, 2476, 2469, 2521}
+    if version == 'v2.2':
+        bends |= {2543, 2435}
+    for key in bends:
+        expected.find(f"relation[@id='{key}']/tag[@k='speed_limit']").set('v', '1.26')
+    assert ET.tostring(ET.parse(out / 'lanelet2_map.osm').getroot()) == ET.tostring(expected)
+    assert (source / 'lanelet2_map.osm').read_bytes() == original
+    for name in ('pointcloud_map.pcd', 'map_projector_info.yaml', 'track.yaml'):
+        assert (out / name).read_bytes() == (source / name).read_bytes()
+    with pytest.raises(FileExistsError):
+        prepare_map(source, out)
+
+
+def test_follow_line_preserves_stricter_limits_and_rejects_bad_geometry(tmp_path):
+    source = prepare_map(ros_sim.map_directory('v2.1'), tmp_path / 'source')
+    osm = source / 'lanelet2_map.osm'
+    tree = ET.parse(osm)
+    tree.find("relation[@id='2498']/tag[@k='speed_limit']").set('v', '1')
+    tree.write(osm)
+    dest = prepare_map(source, tmp_path / 'second')
+    assert read_lanelets(dest / osm.name)[2498].tags['speed_limit'] == '1'
+    lanes = road_chain(source)
+    lanes[1].mapped_centerline[0, 0] += .1
+    with pytest.raises(ValueError, match='disconnected'):
+        checked_curvatures(lanes)
+    lanes = road_chain(source)
+    lanes[0].mapped_centerline[2] = lanes[0].mapped_centerline[1]
+    with pytest.raises(ValueError, match='duplicate'):
+        checked_curvatures(lanes)
+    with pytest.raises(ValueError, match='authored'):
+        prepare_map(ros_sim.map_directory('draft'), tmp_path / 'unsupported')
+
+
+def test_watch_uses_scan_time_and_recognizes_missing_measurements():
+    watch = Watch()
+    watch.ekf.extend([(1., 4., 0.), (1.04, 4.04, 0.), (1.24, 4.24, 0.)])
+    watch.ndt.append((1.02, 4.02, 0., 0.))
+    watch.speed.append((1.21, 1.))
+    watch.cloud = (1.1, 1500)
+    watch.iterations = (1.1, 4)
+    assert watch.gap() == pytest.approx(0.)
+    assert 'no flag' in watch.status(1.24)
+    watch.ndt.append((1.2, 4.2, 0., 0.))
+    assert watch.gap() is None  # do not interpolate through a missing EKF stream
+    watch.cloud = (2., 128)
+    watch.iterations = (2., 30)
+    msg = watch.status(2.1)
+    assert 'NDT missing' in msg and 'sparse input' in msg and 'iteration limit' in msg
+
+
+def test_watch_distinguishes_backward_motion_from_unsigned_speed():
+    watch = Watch()
+    for i in range(9):
+        watch.speed.append((i/10, .4))
+        watch.ndt.append((i/10, -.04*i, 0., 0.))
+    assert watch.direction_conflict()
+    watch.speed.clear()
+    assert not watch.direction_conflict()
+    for i in range(9):
+        watch.speed.append((i/10, -.4))
+    assert not watch.direction_conflict()
+
+
+def test_compare_elevator_respects_prepared_bend_speeds(tmp_path):
+    from compare_turns import section
+    source = ros_sim.map_directory('v2.1-trial')
+    track = prepare_map(source, tmp_path / 'map')
+    pts, limits, start = section(track, True)
+    assert pts[:, 1].min() < -10. and pts[-1, 1] > -3. and start[2] < -1.
+    assert min(limits) == pytest.approx(.35)
+    assert max(limits) > .35
 
 
 @pytest.mark.parametrize('dense_preview', [True, False])
@@ -169,14 +295,118 @@ def test_marked_parking_targets_fit_assigned_lanelets(marked_track):
         assert np.dot(heading, direction) / np.linalg.norm(direction) > .99
 
 
-def test_marked_reference_fits_lanelets_and_field_steering_limits():
+def test_field_check_distinguishes_a_bay_stop_from_cutting_the_corner(marked_track):
+    folder = ros_sim.ROOT / 'lab3/maps/track1-marked-draft'
+    inside = footprint(**marked_track['parking_poses'][1])
+    missed_bay = footprint(-14.924, 1.623, math.pi)
+    cut = footprint(-14.924, 1.49, math.pi)
+    assert clearance(missed_bay, marked_track['parking_boxes_xmin_xmax_ymin_ymax'][1]) < 0
+    assert outside_road([inside, missed_bay, cut], folder).tolist() == [False, False, True]
+
+
+@pytest.mark.parametrize('version', ['draft', 'v2.1', 'v2.1-trial', 'v2.2'])
+def test_parking_lanelets_have_native_stop_signs(version):
+    root = ET.parse(ros_sim.map_directory(version) / 'lanelet2_map.osm')
+    ids = [e.get('id') for e in root.getroot() if 'id' in e.attrib]
+    assert len(set(ids)) == len(ids)
+    assert {nd.attrib['ref'] for nd in root.findall('way/nd')} == {
+        node.attrib['id'] for node in root.findall('node')}
+    for member in root.findall('relation/member'):
+        assert root.find(f"{member.attrib['type']}[@id='{member.attrib['ref']}']") is not None
+    for lane_id in (2113, 2157):
+        lane = root.find(f"relation[@id='{lane_id}']")
+        sign_id = lane.find("member[@role='regulatory_element']").attrib['ref']
+        sign = root.find(f"relation[@id='{sign_id}']")
+        tags = {tag.attrib['k']: tag.attrib['v'] for tag in sign.findall('tag')}
+        assert tags['type'] == 'regulatory_element' and tags['subtype'] == 'traffic_sign'
+        assert tags['sign_type'] == 'stop_sign'
+        for role, kind in [('ref_line', 'stop_line'), ('refers', 'traffic_sign')]:
+            way_id = sign.find(f"member[@role='{role}']").attrib['ref']
+            way = root.find(f"way[@id='{way_id}']")
+            assert way.find("tag[@k='type']").attrib['v'] == kind
+            assert len(way.findall('nd')) == 2
+            for ref in way.findall('nd'):
+                assert root.find(f"node[@id='{ref.attrib['ref']}']") is not None
+
+
+def test_track_recorder_includes_lab_topics_and_planner_evidence(tmp_path):
+    recorder = tmp_path / 'ros2'
+    recorder.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\n')
+    recorder.chmod(0o755)
+    env = dict(os.environ, PATH=f'{tmp_path}:{os.environ["PATH"]}')
+    output = subprocess.check_output([ros_sim.ROOT / 'lab3/record_track1.sh', 'sample'],
+                                     cwd=tmp_path, env=env, text=True).splitlines()
+    args = output[output.index('record')+1:]
+    topics = args[args.index('-o')+2:]
+    baseline = ros_sim.ROOT / 'src/lab/autosdv_lab3/config/record/run_topics.txt'
+    assert set(baseline.read_text().split()).issubset(topics)
+    assert len(set(topics)) == len(topics)
+    assert '/perception/object_recognition/detection/objects' in topics
+    assert '/perception/object_recognition/tracking/objects' in topics
+    assert '/perception/object_recognition/objects' in topics
+    assert '/localization/pose_estimator/initial_to_result_relative_pose' in topics
+    assert '/autosdv/actuator_node/debug/pwm_values' in topics
+    qos = yaml.safe_load(Path(args[args.index('--qos-profile-overrides-path')+1]).read_text())
+    assert set(qos).issubset(topics)
+    assert qos['/map/vector_map']['durability'] == 'transient_local'
+
+
+@pytest.mark.parametrize("candidate", [False, True])
+def test_track_replay_is_isolated_and_keeps_ndt_gates(tmp_path, candidate):
+    launcher = tmp_path / 'play_launch'
+    launcher.write_text("""#!/bin/bash
+set -eu
+for arg in "$@"; do
+    case "$arg" in
+        ndt_param_file:=*|cuda_ndt_param_file:=*|ndt_voxel_grid_param_file:=*)
+            cp "${arg#*:=}" "$TMPDIR/${arg%%:=*}.yaml" ;;
+    esac
+done
+printf "%s\\n" "$@"
+""")
+    launcher.chmod(0o755)
+    env = dict(os.environ, PATH=f'{tmp_path}:{os.environ["PATH"]}', TMPDIR=str(tmp_path))
+    args = [ros_sim.ROOT / 'lab3/replay.sh', '--track1']
+    if candidate:
+        args += ['--map', 'v2.1', '--candidate', '--cuda']
+    output = subprocess.check_output(args, env=env, cwd=tmp_path, text=True)
+    values = dict(row.split(':=', 1) for row in output.splitlines() if ':=' in row)
+    assert values['launch_vehicle_interface'] == values['launch_sensing_driver'] == 'false'
+    assert values['use_sim_time'] == 'true'
+    assert values['pose_source'] == ('cuda_ndt' if candidate else 'ndt')
+    assert Path(values['map_path']) == ros_sim.map_directory('v2.1' if candidate else 'draft')
+    cfg = ros_sim.ROOT / 'src/lab/autosdv_lab3/config'
+    ndt = yaml.safe_load((cfg / 'ndt_indoor_builtin.param.yaml').read_text())
+    grid = yaml.safe_load((cfg / 'localization/voxel_grid_robin_w.param.yaml').read_text())
+    if candidate:
+        ndt['/**']['ros__parameters']['ndt']['resolution'] = 1.45
+        for axis in 'xyz':
+            grid['/**']['ros__parameters']['voxel_size_' + axis] = .16
+    for name in ['ndt_param_file', 'cuda_ndt_param_file']:
+        assert yaml.safe_load((tmp_path / f'{name}.yaml').read_text()) == ndt
+    assert yaml.safe_load((tmp_path / 'ndt_voxel_grid_param_file.yaml').read_text()) == grid
+
+
+@pytest.mark.parametrize('version', ['draft', 'v2.1', 'v2.1-trial', 'v2.2'])
+def test_marked_reference_fits_lanelets_and_field_steering_limits(version):
     # Use the published centerline ways and the car's body dimensions. A direct
     # chord across successive bays or the elevator entrance must fail this check.
-    lanes = read_lanelets(ros_sim.ROOT / 'lab3/maps/track1-marked-draft/lanelet2_map.osm')
-    order = (2106, 2113, 2150, 2136, 2157, 2177, 2170, 2222, 2215, 2248, 2331,
-             2345, 2338, 2306, 2255, 2355, 2352, 2368, 2365, 2371, 2087, 2090, 2093)
+    folder = ros_sim.map_directory(version)
+    lanes = read_lanelets(folder / 'lanelet2_map.osm')
+    order = (2106, 2113, 2150, 2136, 2157)
+    if version == 'draft':
+        order += (2177, 2170, 2222, 2215, 4025, 2248, 2331, 2345, 2338, 2306,
+                  2255, 2355, 2352, 2368, 2365, 2371, 2087, 2090, 2093)
+    else:
+        order += (2427, 2424, 2438) if version.startswith('v2.1') else (2579, 2529, 2543)
+        order += (2435, 2489, 2498, 2462, 2476, 2469, 2521, 2512, 2255, 2355, 2352,
+                  2368, 2365, 2396, 2385, 2410, 2417)
+    assert set(order) == lanes.keys()
+    track = yaml.safe_load((folder / 'track.yaml').read_text())
+    for key, lane_id in [('start_pose', order[0]), ('goal_pose', order[-1])]:
+        assert all(point_in_polygon(x, y, lanes[lane_id].polygon) for x, y in footprint(**track[key]))
     chain = [lanes[k] for k in order]
-    # The final straight uses the ordinary boundary-derived centerline.
+    # Only the draft's final straight uses a boundary-derived centerline.
     curves = [lane.mapped_centerline[:, :2] if lane.mapped_centerline is not None
               else reference_centerline(lane, .10) for lane in chain]
     for i, (prev, cur) in enumerate(zip(chain, chain[1:])):

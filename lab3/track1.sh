@@ -3,6 +3,18 @@
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
 export PYTHONPATH="$root/src/lab/autosdv_waypoint_lab:$root/src/lab/autosdv_lab3:$root/src/planning/autosdv_speed_limit${PYTHONPATH:+:$PYTHONPATH}"
+if [[ ${1:-} == watch-localization ]]; then
+    shift
+    exec python3 "$root/lab3/track1/watch_localization.py" "$@"
+fi
+if [[ ${1:-} == prepare-line ]]; then
+    shift
+    exec python3 "$root/lab3/track1/follow_line.py" "$@"
+fi
+if [[ ${1:-} == compare-turns ]]; then
+    shift
+    exec python3 "$root/lab3/track1/compare_turns.py" "$@"
+fi
 if [[ ${1:-} == marked-bench ]]; then
     shift
     exec python3 "$root/lab3/track1/marked_bench.py" "$@"

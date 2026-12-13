@@ -1,6 +1,11 @@
 # Track 1 overrides to the installed Autoware 1.5 / RC parameter files.
 lanelet2_map_loader:
   use_waypoints: false                  # honor explicit centerline ways as lane reference paths
+stop_line:
+  stop_line.stop_duration_sec: 3.5
+  stop_line.hold_stop_margin_distance: 0.50
+behavior_velocity_planner:
+  behavior_output_path_interval: 0.10
 behavior_path_planner:
   input_path_interval: 0.10
   output_path_interval: 0.10
@@ -21,7 +26,11 @@ path_optimizer:
   mpt.weight.lat_error_weight: 4.0
   mpt.weight.yaw_error_weight: 0.5
   mpt.option.steer_limit_constraint: true
-  mpt.collision_free_constraints.option.hard_constraint: true
+  # Simultaneous hard and soft road bounds crashed OSQP in the elevator loop.
+  # Penalize road violations in MPT and retain the independent footprint stop.
+  mpt.collision_free_constraints.option.hard_constraint: false
+  mpt.collision_free_constraints.option.soft_constraint: true
+  mpt.weight.soft_collision_free_weight: 100.0
   option.enable_outside_drivable_area_stop: true
   option.use_footprint_polygon_for_outside_drivable_area_check: true
 velocity_smoother:

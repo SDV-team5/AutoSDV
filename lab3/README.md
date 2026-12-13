@@ -37,47 +37,117 @@ the new frame before using the course coordinates for a field run.
 
 ### Track 1 on the car
 
-From the repository root on Car C, run the following on the Track 1 branch.
-Build once after updating the checkout so ROS loads the updated launch files.
+The computer labelled B is on the C chassis. Both `./launch.sh` and
+`lab3/track1/run.sh` select `car_c`, CUDA NDT and a requested 1.8 km/h
+(0.50 m/s) cap. They refuse a conflicting `FIELD_CAR`. The marked draft
+is for supervised evaluation. Read the [bag analysis and test results](track1/FIELD_REPORT.md)
+before enabling drive. Localization at 2222 and live obstacle detection still
+need validation.
+
+On a car already built from `5e1ef0d`, there are no new submodule pins or
+compiled dependencies. The scripts and maps run from the checkout. The launch
+package is also changed. Source `install/setup.bash` in a fresh terminal and
+confirm that the installed launch files point to this checkout. A normal
+`just build` uses symlinks. For a copied install, rebuild `autosdv_launch`
+and source the workspace again. From `c9c76ce`, also refresh `autosdv_lab3`
+and `autosdv_rc_sim` because the intervening commit changed those packages.
+For a fresh checkout, run the following setup once and test in a simulator
+isolated from the car.
 
 ```sh
 git submodule update --init --recursive
 just setup-autoware-data
 just build
 source install/setup.bash
-./launch.sh
+lab3/track1.sh ros-sim --field --map lab3/maps/track1-marked-draft --out tmp/track1
 ```
 
-The field launcher selects Car C, CUDA NDT, the car's actuator calibration and
-a 1.8 km/h (0.50 m/s) speed cap. For Car B at that same field speed, use
-`FIELD_CAR=car_b ./launch.sh`. The separate `lab3/track1/run.sh` defaults to
-Car B and the Lab 3 speed-limit file at 6.75 km/h.
+The field simulation requests one route through both bays at the field cap.
+It publishes a stationary test object and removes it only after a measured stop.
+Inspect `metrics.json`, `trace.csv`, `trajectory.csv`, `control.csv` and `stack.log`
+in the run directory. The kinematic bench below uses a separate scripted tracker.
 
-The marked OSM contains explicit reference paths through the parking bays,
-elevator and obstacle corridor. When editing those lane boundaries, check the
-reference paths against the new edges. Track 1 samples the behavior path every
-0.10 m and the elastic band and path optimizer every 0.20 m. The optimizer uses
-3 cm of preferred road clearance and a 1 cm hard margin. It checks the vehicle
-footprint at the road edge. The field MPC permits up to 68°/s of tire steering
-at low speed, within the nominal command gate's 1.20 rad/s limit. The parameters
-used by the car and planning simulator are in [cornering.yaml](track1/cornering.yaml).
+Use the same map name in the simulator, replay or live launcher. Omitting
+`--map` from the field launcher keeps the marked draft. No script edits are needed.
 
-1. Place the car on the confirmed start mark. In RViz, use **2D Pose Estimate**
-   at the car's actual position and heading. Wait for the live LiDAR scan to
-   align with the mapped walls. The draft start faces along negative map X.
-2. In a second terminal with the same workspace sourced, run
-   `lab3/record_lap.sh` before sending the first goal.
-3. Set a **2D Goal Pose** for the first parking bay on lanelet `2113` and check
-   the planned path. Select **Auto** in the Autoware panel when available. At
-   arrival, hold for 3 s, then clear the route and repeat on lanelet `2157`.
-   After that dwell, set the finish goal, check the planned U-turn and engage
-   the final leg. The operator supplies each goal. The car uses its live
-   perception for the removable obstacle.
-4. At the finish, wait for standstill. Stop the recorder with Ctrl-C first,
-   then stop the launcher. The lap bag is under `lab3/bags/`.
+| Name | Folder | Lanelets after bay 2 | Launch in manual mode |
+|---|---|---|---|
+| `draft` | `lab3/maps/track1-marked-draft` | 2177 → 2170 → 2222 | `./launch.sh` |
+| `v2.1` | `lab3/maps/track1-v2.1` | 2427 → 2424 → 2438 | `./launch.sh --map v2.1` |
+| `v2.1-trial` | `lab3/maps/track1-v2.1-trial` | Same diagonal, revised elevator loop | Offline trial below |
+| `v2.2` | `lab3/maps/track1-v2.2` | 2579 → 2529 → 2543 | `./launch.sh --map v2.2` |
 
-The parking boxes and finish pose are provisional until matched to the physical
-marks. [Marked course](maps/track1-marked-draft/track.yaml)
+For example, run `lab3/track1.sh ros-sim --field --map v2.1 --out tmp/track1`
+or `lab3/replay.sh --track1 --map v2.2`. The proposals use a different
+elevator direction and an inset test goal at (6.00, 25.35), yaw 0.006 rad.
+Their original road ends near x = 6.82 m, leaving too little room for the
+vehicle front at the draft goal. See the [clearance comparison](track1/FIELD_REPORT.md).
+The proposals are for testing. None is cleared for autonomous use.
+
+### Follow the authored path
+
+For a simulation with the through route, use
+`lab3/track1.sh ros-sim --field --map v2.1-trial --follow-line --out tmp/track1`.
+Compare against the same command without `--follow-line` and against `--map v2.1`.
+The optional mode is also recognized by `launch.sh`. It does not engage the car.
+The default launch stays on the draft with its existing settings.
+
+The mode accepts the two v2 proposals and the elevator trial. It requires a
+single continuous chain of explicit centerlines, which the draft lacks on its last
+straight. It checks the modeled steering angle and samples the vehicle footprint
+against the local road. It writes a private copy of the map with lower limits
+on tight curves, uses the [tracking profile](track1/follow_line.yaml), and
+keeps stop signs, the obstacle planner, steering constraints and emergency
+handling active. The speed requests are 0.35 m/s on tight bends and at most
+0.50 m/s elsewhere. Measured speed can overshoot. The extra simulator check
+fails a follow-line run if emergency stops are observed.
+
+To compare the geometry and lane speed limits without ROS, run this from the
+repository root. The bicycle model uses a separate tracker and ideal map poses
+with optional injected errors. It cannot validate the Autoware controller.
+
+```sh
+work=$(mktemp -d)
+lab3/track1.sh prepare-line v2.1 "$work/original"
+lab3/track1.sh prepare-line v2.1-trial "$work/trial"
+lab3/track1.sh compare-turns --elevator --map v2.1 --map "$work/original" \
+    --map v2.1-trial --map "$work/trial" --out "$work/elevator.csv"
+```
+
+Review the [elevator comparison and remaining limits](track1/FIELD_REPORT.md#elevator-trial)
+before selecting a map. Measure the entrance, check the chassis and localize
+manually before considering an autonomous test.
+
+### Manual checks
+
+Keep v2.1 fixed for the localization baseline. Use a clear supervised test
+area, stay in manual control and leave the route unset. Initialize the pose
+at a verified mark. Run `lab3/track1.sh watch-localization` in a sourced
+terminal alongside the recorder. Start with a standstill, then drive forward
+only and stop at a second measured mark. Keep the LiDAR view clear. If the
+vehicle must be moved by hand or reversed, record when and reinitialize
+before the next forward run. See the [manual-drive findings](track1/FIELD_REPORT.md#manual-drive-localization).
+
+For the next lab session, keep the vehicle in manual mode during these checks.
+
+1. Run `./launch.sh`. To select another reviewed map use `./launch.sh --map DIR`.
+   The directory needs `lanelet2_map.osm`, `pointcloud_map.pcd`,
+   `map_projector_info.yaml` and `track.yaml` in the same frame.
+2. Run `lab3/record_track1.sh` in a second sourced terminal before initializing
+   or requesting routes. Record the actual wheel motion on video with a shared
+   time cue. Use **2D Pose Estimate** at the measured pose, check wall alignment
+   and run `just tool preflight` to diagnose unavailable modes.
+3. Preview a single **2D Goal Pose** beyond both bays, aligned with the reference.
+   Signs on 2113 and 2157 request a 3.5 s stop on each traversal. They resume
+   automatically. Inspect both stops, the elevator and the obstacle approach
+   separately before considering a through run. Verify physical stop position,
+   dwell and obstacle detection with a spotter and an independent stop available.
+4. Stop the recorder with Ctrl-C before shutting down the stack. The default
+   destination is under `lab3/bags/`. Check disk bandwidth and free space first.
+
+The [marked course](maps/track1-marked-draft/track.yaml) needs a physical survey.
+Keep authored centerlines, stop lines and lane bounds aligned when editing it.
+[Track 1 tuning](track1/cornering.yaml) applies to the simulator and field launch.
 
 ### Team 5 MTK simulation baseline
 

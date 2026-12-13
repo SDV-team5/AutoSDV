@@ -1,0 +1,13 @@
+# Optional Track 1 profile. Keep the optimizer's steering and footprint checks.
+elastic_band_smoother:
+  elastic_band.clearance.clearance_for_joint: 0.005
+  elastic_band.clearance.clearance_for_smooth: 0.005
+path_optimizer:
+  mpt.weight.lat_error_weight: 12.0
+mpc:
+  # At 0.35 m/s, a 5 m minimum prediction length spans over 14 seconds.
+  mpc_min_prediction_length: 2.0
+  mpc_weight_lat_error: 8.0
+  mpc_weight_heading_error: 1.0
+  mpc_weight_terminal_lat_error: 8.0
+  mpc_weight_terminal_heading_error: 1.0

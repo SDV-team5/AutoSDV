@@ -14,6 +14,7 @@ from autosdv_waypoint_lab.tracker_api import VehicleGeometry
 from bench import STOPPED, clearance, footprint, longest_hold, save_results
 from autosdv_lab3.pointcloud_io import read_pcd
 from course import BOX_SIZE, FRONT, REAR, HALF_WIDTH
+from map_dir import map_directory
 
 
 def sampled_centerline(left, right, resolution):
@@ -36,7 +37,8 @@ def reference_centerline(lane, resolution):
     return resample(points, count)
 
 
-def course_from_map(folder, track):
+def road_chain(folder):
+    """Order the single open road by shared boundary nodes, never by XY proximity."""
     lanes = list(read_lanelets(str(folder / 'lanelet2_map.osm')).values())
     starts = [b for b in lanes if not any(b.follows(a) for a in lanes)]
     if len(starts) != 1:
@@ -44,9 +46,16 @@ def course_from_map(folder, track):
     chain = starts
     for _ in range(len(lanes) - 1):
         successors = [b for b in lanes if b.follows(chain[-1])]
-        if len(successors) != 1:
+        if len(successors) != 1 or any(a.id == successors[0].id for a in chain):
             raise ValueError('expected a continuous route without forks')
         chain.append(successors[0])
+    if any(a.follows(chain[-1]) for a in chain):
+        raise ValueError('expected an open route without loops')
+    return chain
+
+
+def course_from_map(folder, track):
+    chain = road_chain(folder)
     centers = [a.centre for a in chain]
     if 'center_line_resolution_m' in track:
         centers = [reference_centerline(a, track['center_line_resolution_m']) for a in chain]
@@ -124,13 +133,39 @@ def turn_wall_margin(folder, poses):
     return float(best)
 
 
-def assess_marked(rows, track, folder):
+def outside_road(bodies, folder):
+    """Flag samples with any body edge outside the union of the marked lanelets."""
+    return outside_lanes(bodies, read_lanelets(folder / 'lanelet2_map.osm').values())
+
+
+def outside_lanes(bodies, lanes):
+    """Sample all four vehicle edges against the specified set of lanelets."""
+    corners = np.asarray(bodies)[:, [0, 1, 3, 2, 0]]
+    fractions = np.linspace(0, 1, 9, endpoint=False)
+    edges = corners[:, :-1, None] + np.diff(corners, axis=1)[:, :, None] * fractions[None, None, :, None]
+    x, y = edges.reshape(-1, 2).T
+    inside = np.zeros(len(x), dtype=bool)
+    for lane in lanes:
+        poly = lane.polygon[:, :2]
+        left, bottom = poly.min(axis=0)
+        right, top = poly.max(axis=0)
+        idx = np.flatnonzero((x >= left) & (x <= right) & (y >= bottom) & (y <= top))
+        px, py = x[idx], y[idx]
+        hit = np.zeros(len(idx), dtype=bool)
+        for (x1, y1), (x2, y2) in zip(poly, np.roll(poly, 1, axis=0)):
+            if y1 != y2:
+                hit ^= ((y1 > py) != (y2 > py)) & (px < (x2-x1)*(py-y1)/(y2-y1) + x1)
+        inside[idx] |= hit
+    return (~inside).reshape(len(bodies), -1).any(axis=1)
+
+
+def assess_marked(rows, track, folder, field=False):
     data = np.asarray(rows, dtype=float)
     if data.ndim != 2 or data.shape[1] != 6 or len(data) < 2 or not np.isfinite(data).all():
         raise ValueError('expected at least two finite odometry samples')
     t, x, y, yaw, v, present = data.T
     bodies = [footprint(*row) for row in data[:, 1:4]]
-    dwell = [longest_hold(t, (v < STOPPED) & [clearance(body, box) >= 0 for body in bodies])
+    dwell = [longest_hold(t, (abs(v) < STOPPED) & [clearance(body, box) >= 0 for body in bodies])
              for box in track['parking_boxes_xmin_xmax_ymin_ymax']]
     marks = track['segment4_marks_xy']
     sx, sy = marks['start']
@@ -168,7 +203,16 @@ def assess_marked(rows, track, folder):
                                  and bump.any() and max(abs(v[bump]-1.)) <= .05,
                   high_speed_hold=fast_s >= 1. and max(v) <= 3.01,
                   finish_stopped=error <= .3 and v[-1] < STOPPED)
-    return dict(checks=checks, parking_hold_s=dwell, observed_uturn_wall_margin_m=margin,
+    extra = {}
+    if field:
+        del checks['steady_to_bump'], checks['high_speed_hold']
+        checks['measured_speed_within_cap'] = bool(max(abs(v)) <= .50 + 1e-4)
+        outside = np.flatnonzero(outside_road(bodies, folder))
+        checks['footprint_within_road'] = len(outside) == 0
+        extra['outside_road_samples'] = len(outside)
+        if len(outside):
+            extra['first_outside_t_xy'] = data[outside[0], :3].tolist()
+    return dict(**extra, checks=checks, parking_hold_s=dwell, observed_uturn_wall_margin_m=margin,
                 simulated_obstacle_wait_s=wait, pre_straight_peak_mps=pre_straight_peak,
                 peak_mps=max(v), fast_hold_s=fast_s,
                 slow_leg_average_mps=average, finish_error_m=error)
@@ -176,7 +220,7 @@ def assess_marked(rows, track, folder):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument('--map', type=Path, required=True)
+    ap.add_argument('--map', type=map_directory, required=True)
     ap.add_argument('--out', type=Path, required=True)
     args = ap.parse_args()
     track = yaml.safe_load((args.map / 'track.yaml').read_text())

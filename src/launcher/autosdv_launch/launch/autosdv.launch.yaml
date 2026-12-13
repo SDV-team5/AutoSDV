@@ -175,6 +175,10 @@ launch:
     description: "Lanelet2 loader parameters, including centerline sampling distance"
 
 - arg:
+    name: centerline_goals
+    default: "false"
+    description: "Follow the lane centerline for aligned Track 1 goals"
+- arg:
     name: rc_path_config_dir
     default: "$(find-pkg-share autosdv_launch)/config/planning_rc"
     description: "RC behavior path planner, path optimizer and velocity smoother parameter directory"
@@ -429,6 +433,9 @@ launch:
     -
       name: lanelet2_map_loader_param_path
       value: $(var lanelet2_map_loader_param_path)
+    -
+      name: centerline_goals
+      value: $(var centerline_goals)
     -
       name: rc_path_config_dir
       value: $(var rc_path_config_dir)

@@ -1,0 +1,466 @@
+# Track 1 field investigation
+
+**Keep the current point cloud for testing. Hold off on an autonomous lap.**
+First verify tracking through 2222, steering on the actual C chassis, bay clearances,
+and stop behavior with a physical test object. The two recordings contain no
+independent ground truth. Times below are seconds from the start of each bag.
+
+## Versions and evidence
+
+- The local branch and its origin tracking ref were at `5e1ef0d`, directly
+  after the car version `c9c76ce`. The new commit already corrected lane bounds
+  and supplied reference ways for 22 of 23 lanelets. It also changed map and
+  planner sampling, steering limits and optimization. Crediting all improvement
+  to the stop patch would overstate its effect.
+- The merged NEWSLabNTU develop snapshot ends at `3f61611`. Live GitHub access
+  failed, so changes beyond that snapshot remain unknown. `def8aca` changes the
+  RC velocity smoother sparse spacing from 4 to 0.5 m. The lanelet loader has
+  its own spacing. `16a7f37` adds `just tool preflight`. The ZED converter update
+  fixes box axes, nonfinite detections and labels. The default perception
+  preset is LiDAR only.
+- Both December 11 bags contain the same 349,969 XYZ points as the marked
+  draft PCD within floating-point tolerance. The earlier bag (10:35:52)
+  has one published route on a different lanelet layout and seven entries
+  into MRM operation. The later bag (13:18:31) has nine routes. Its first
+  includes 2113, 2157 and 2222, ending on 2215. Three further routes stay
+  on 2215 and the next three begin on the return side. Neither bag shows
+  an accepted route through 2248. The bags lack rejected request payloads,
+  the active vector map, launch arguments and planner logs.
+- Submodules are uninitialized in this checkout. I inspected the matching
+  pinned individual parameters (`5f124ef4`) and vehicle interface
+  (`2a3388533`) in a local week 4 checkout. The ROS tests used the local
+  Autoware 1.5.0 installation with rebuilt AutoSDV launch and RC sim overlays.
+
+## 1. Which car and whether to rebuild
+
+Use **car_c** for computer B on chassis C. The pinned B and C sensor calibration
+values agree, including provisional IMU settings. Actuation differs materially.
+B uses −166 PWM counts/rad and motor neutral 390. C uses a provisional +132,
+neutral 385, steering center 400, 13 counts of deadband and limits 320–480.
+Selecting B can invert a steering command on this chassis. The steering status
+topic is derived from commands. It cannot establish wheel angle or servo motion.
+The launcher used to set C while the alternative Track 1 script defaulted to
+B at a higher speed. Both now use C and the 0.50 m/s request.
+
+`lab3/record_map.sh` subscribes to topics. `lab3/mapping.sh` selects C.
+The Robin-W GLIM configuration uses raw ZED IMU, LiDAR and a fixed
+`T_lidar_imu`. `lab3/to_pcd.sh` converts the exported cloud and voxelizes at
+0.1 m. The PCD stores geometry and intensity. A bad time offset or extrinsic
+during SLAM could still leave a warped wall, tilt or duplicated surface.
+The exact warning and mapping input bag were unavailable. Floor elevations
+vary by roughly half a meter over this map, which alone cannot identify drift.
+
+Check measured widths and fixed features at the start, 2222 and elevator.
+Manually traverse both directions while recording and compare scan overlays
+against the same surveyed features. Check the sensor mounts, static transforms,
+stationary gyro bias and timestamp alignment. If repeatable discrepancies exceed
+the measured clearance budget, reprocess the original raw mapping bag first.
+Re-record if it is missing, has bad input timing or lacks coverage. Re-register
+the lanelets and all marks if the survey frame changes.
+
+## 2A. Routing through the elevator
+
+A native C++ harness loaded the local projection, generated Autoware's binary
+map and called the installed DefaultPlanner with the RC mission and vehicle
+parameters. Each of eight start/goal pairs had 27 goal variations, using
+0 and ±0.10 m along both axes and 0 and ±10° yaw. Five pairs required the turn.
+
+| Map and settings | All accepted | Through 2248 |
+|---|---:|---:|
+| Car version, 5 m loader | 75/216 | 0/135 |
+| Car version, 0.10 m loader | 75/216 | 0/135 |
+| Your pushed geometry with authored paths | 201/216 | 123/135 |
+| Current stop signs and split entry | 201/216 | 123/135 |
+
+The car map appeared connected in XML. After loading, 2248 had left bound
+2213 → 2228 and right bound **2225 → 2210**, breaking the join. Your push
+restored the right bound to 2210 → 2225. All eight nominal goals now route.
+From the recorded approach (−21.579, −1.278, −1.598 rad), each set of 27 goals
+around (−21.54, 2.55), (−21.55, −4.5) and (−21.20, 14.60), yaw +1.57, routed.
+The full-course finish passed 21/27 variations. Keep the footprint validity
+check and use the surveyed goal and heading.
+
+## 2B. Why the pose went wrong near 2222
+
+The afternoon run has two successive steering directions. The reference turns
+from negative X toward negative Y, a **left turn** in the map frame. A right
+correction immediately precedes it.
+
+| Window | Integrated IMU yaw | EKF yaw change | NDT yaw change |
+|---|---:|---:|---:|
+| 171–175 s | −36° | −39° | −35° |
+| 175–183 s | +68° | +67° | +66° |
+
+The smoothed command-based bicycle yaw rate and gyro agree best with about
+0.53 s lag (correlation 0.97 over 171–183 s). This weighs against a persistent
+reversed gyro. The EKF and NDT are coupled. A brief physical steering mismatch
+still needs synchronized wheel video, command, PWM and IMU evidence.
+
+| Afternoon measurement | 140–171 s | 172–186 s |
+|---|---:|---:|
+| NDT to time-interpolated EKF XY gap, median / P95 | 0.060 / 0.099 m | 1.062 / 1.641 m |
+| Median sampled input points | 1,944 | 439 |
+| Median NDT iterations | 3 | 20 |
+| Median nearest voxel transformation likelihood | 3.11 | 3.11 |
+| Median scan stamp to recorded pose | 184 ms | 203 ms |
+
+The gap peaked at 2.076 m. NDT Z rose from about 0.39 to 1.13 m between
+171 and 177 s. Only 133 poses appeared alongside 140 score messages during
+the difficult window. Then no NDT pose was published between 185.65 and
+210.05 s. All 240 iteration reports from 186 to 210 s were at the 30-iteration
+limit, even though likelihood stayed above 2. This is a concrete explanation
+for why the localization stayed lost. Scan age includes processing and transport. A high
+likelihood did not flag this translation problem. A route-obstacle factor
+and zero trajectory and command appeared near 182.5 s. No simultaneous MRM
+transition explains that stop. Loss of scan constraints is a stronger lead
+than a constant sign flip. The recorded data cannot identify which estimate
+was physically correct.
+
+![Position disagreement, scan density, NDT iterations and likelihood during the afternoon turn](figures/localization.png)
+
+### Manual-drive localization
+
+The RC Hall sensor counts edges without direction. The pinned vehicle
+interface documents this in `autosdv_vehicle_interface/velocity_estimator.py`.
+Neither bag has negative wheel speed. A reverse roll can feed forward motion
+into the filter that supplies the next scan matching estimate. Autoware's
+[NDT inputs](https://autowarefoundation.github.io/autoware_core/main/localization/autoware_ndt_scan_matcher/)
+include the EKF pose. A planning goal is unnecessary for this feedback.
+
+In the afternoon bag from 404 to 410 s, the converter reported positive
+speed while sequential NDT positions moved backward along the heading.
+I compared 19 pairs of raw scans separated by 0.3 s, rotating by the
+integrated gyro and testing forward, backward and zero translation.
+Twelve preferred reverse travel, seven preferred zero and none preferred
+forward. Median unsigned travel was 13.4 cm and median signed NDT progress
+was −11.6 cm. This is evidence of disagreement, without a measured gear
+or independent pose. The operation mode was outside autonomous driving.
+
+I also propagated each starting pose with the recorded wheel magnitude and
+gyro and changed only the wheel sign. The table shows CPU matches passing the
+same iteration and likelihood screen at 2.00 m resolution.
+
+| Afternoon interval | Forward assumption | Reverse assumption |
+|---|---:|---:|
+| 167–172 s, forward comparison | 17/17 | 10/17 |
+| 392.55–396.1 s | 2/12 | 11/12 |
+| 403.95–409.96 s | 6/20 | 20/20 |
+
+At 396.3–398.55 s the wheel read zero. NDT moved at most about 3.4 cm
+from its first position as the EKF moved roughly 27 cm toward it. This
+looks like a correction of the preceding disagreement. Around 710 s the
+input collapsed to 128 points and the reported pose jumped nearly 2 m.
+The team may have picked up the car. Exclude this event from stationary
+calibration and drift estimates. Forward motion at 172–183 s still needs
+attention. Of 36 raw scan comparisons there, 35 preferred forward travel.
+
+Use a forward-only manual baseline with a measured start and stop. If reverse
+is essential, provide a verified signed velocity source to localization.
+Do not infer it from unsigned Hall pulses, a steering command or NDT itself.
+After handling the chassis, verify the pose at a mark and reinitialize.
+The car's velocity, actuation and localization settings remain unchanged.
+
+`lab3/track1.sh watch-localization` only subscribes. Use `--replay` for a
+bag publishing /clock. Its 4 Hz display compares NDT XY to interpolated EKF
+at the scan stamp. It flags a gap above 20 cm, fewer than 500 input points,
+30 or more iterations, missing streams and contrary motion. These are
+investigative flags, not engagement criteria. The two poses can agree and
+both be wrong. I replayed the recorded localization topics around 400–415 s
+and observed both the direction warning and the subsequent missing NDT
+updates. During sensor-only replay the live stack supplies those topics.
+
+### Replay candidate
+
+I ran 23,901 CPU scan registrations using Autoware's multigrid NDT library.
+The sweep used 776 scans across both bags at 20 resolutions, 6,345 perturbed
+starts, 940 revoxelized corner trials, 776 additional dense-input trials
+and 320 registrations testing recovery during the dropout.
+Seeds used EKF pose or short gyro and wheel integrations in the difficult
+sections, recorded Z and zero roll/pitch. The sensitivity grid varied wheel
+scale (0.87, 0.93, 1), lateral offset (±0.15 m) and yaw (±0.05 rad).
+Raw-cloud trials approximated filtering with the recorded rotation, a forward
+crop and at most 2,000 points. The simple screen was fewer than 30 iterations
+and likelihood ≥2. A large shift below means over 0.50 m from the seed among
+screened results. These are consistency tests with correlated samples.
+
+| Input and NDT resolution | Screened | Large shifts | Corner P95 shift, all 47 seeds |
+|---|---:|---:|---:|
+| Recorded input, 2.00 m | 690/776 | 50 | 2.21 m |
+| Recorded input, 1.45 m | 661/776 | 0 | 0.36 m |
+| 0.16 m input, 1.45 m | 673/776 | 0 | 0.26 m |
+
+On the 1,269 perturbed corner trials per resolution, P95 shift fell from
+2.23 m at 2.00 m to 0.53 m at 1.45 m. Screened results over 1 m fell from
+291 to zero. The denser candidate screened 45/47 corner scans but only
+154/239 morning scans. Median CPU alignment time on the afternoon set rose
+from roughly 11 to 20 ms. CUDA timing and closed-loop accuracy remain unknown.
+The field launcher retains the original 2.00 m resolution, 0.25 m input
+and acceptance gates.
+
+**Recovery depended strongly on the starting estimate.** I sampled 80 scans
+from 186–210 s. At both 2.00 and 1.45 m resolution, 0/80 passed the screen
+when initialized at the recorded EKF pose. With an independent propagation
+from the 172 s pose using wheel speed ×0.93 and gyro Z minus 0.001 rad/s,
+80/80 passed at each resolution. The two seeds were about 3.2 m apart.
+Neither solution is surveyed truth. A resolution change alone cannot be
+relied upon to recover. If the scan and walls diverge, stop, keep control
+manual and reinitialize from a physically verified position and heading.
+
+Run each case separately in an isolated ROS domain with no vehicle connected.
+Start the replay stack in one terminal and the sensor bag in another. Use
+the same initial pose, time and playback rate. Add `--cuda` at the end of
+each replay command on the GPU computer to compare the actual backend.
+
+```sh
+lab3/replay.sh --track1
+lab3/replay.sh --track1 --candidate
+
+lab3/play_bag.sh ../bags/rosbag2_2026_12_11-13_18_31 --rate 0.5
+```
+
+Compare the two passes at 172–186 s and the rest of both bags, including
+pose availability, position and yaw corrections, Z, execution time and scan
+age at real time. Keep the current gates. Do not promote the candidate solely
+because the correction got smaller.
+
+## 2C–D. References, steering and motion planning
+
+An explicit OSM `centerline` member matters when loaded as the reference.
+Track 1 selects `use_waypoints: false` and preserves those ways. A drawn line
+alone has no effect. Inspect the loaded route, behavior path, optimized
+trajectory and driven footprint separately. The optimizer and tracking
+controller can still shorten a bend. In the afternoon bag the closest point
+on a sampled trajectory near bay 2 was (−14.92, 1.62), about 0.44 m from
+the current bay target. It still carried 0.50 m/s.
+
+The 0.319 m wheelbase and 0.349 rad angle limit imply a 0.877 m minimum
+bicycle radius. The reference requires about 0.234 rad near 2222 and
+0.338 rad on the elevator exit (0.908 m radius on 2306). That leaves
+roughly 3% steering margin before correction. At 0.50 m/s the reference
+peaks at about 21°/s and 0.28 m/s². The velocity smoother allows 30°/s
+and 1 m/s², with a 0.25 m/s curve speed floor. MPC has a 0.24 s input
+delay, 0.27 s steering lag and up to 68°/s at low speed. The gate permits
+1.20 rad/s nominally and 1.0 rad/s in transition. Measure rolling steering
+radius and delay on C before changing limits. The physical servo calibration
+has more uncertainty than the remaining angle margin.
+
+**Route acceptance and motion planning failed separately.** With perfect
+simulated odometry the motion-planning process segfaulted in
+`osqp_solve` under MPT steering optimization. It lost trajectory output
+and triggered an emergency stop. This happened with simultaneous hard and soft
+road constraints at 16, 7 and 4 m preview. This reproduces a bug on the newer
+settings. There is no process log proving such a crash on the recorded car.
+
+| 7 m preview experiment | Observed outcome |
+|---|---|
+| Original 2248, both road constraints | Crash near (−21.49, −8.44) |
+| Original 2248, soft road bounds | Path ended early, stuck near (−23.38, −7.98) |
+| Split entry, both road constraints | Crash near (−21.49, −8.37) |
+| Split entry, soft road bounds | Reached the northbound return in both the isolated and full runs |
+
+The incoming strip crosses the return at 2306. The patch splits 4025 off
+2248 at y = −8.36124 without moving the reference or widening the road.
+It limits preview to 7 m and uses the upstream soft-only road formulation
+with weight 100 and 3 cm preferred clearance. **The extra 1 cm hard optimizer
+margin is no longer enforced.** Steering constraints, the polygon-based stop
+outside the drivable area and the goal footprint check remain active.
+The isolated turn had repeated simulated TF timeouts and 61 samples outside
+the road on the return. Check the full-run results below before interpreting
+the crossing as successful tracking.
+
+## 2E. Parking and obstacle stops
+
+The afternoon through trajectory commanded 0.50 m/s at both parking bays.
+The patch adds native stop-sign relations 4006 and 4016 and transverse
+reference lines 4004 and 4014 to 2113 and 2157. Each applies when traversing
+that lanelet, regardless of the preceding or following lane ID. The planner
+samples the velocity path at 0.10 m. It requests 3.5 s stopped with a 0.50 m
+hold margin. In an earlier trial a 0.15 m hold margin left the car stopped
+too far before the line to release. Lines are offset for the simulated early
+stop. Verify the front bumper, full body and uninterrupted dwell on the car.
+
+At 538.5–539.8 s the real route-obstacle stop point moved from approximately
+y = 16.26 to 16.66 m and then disappeared. Near 540 s the car reached
+y = 16.01 m at 0.51 m/s with a 0.50 m/s command. There are no recorded
+object IDs or segmented clouds to distinguish a moving object, dropout or
+filtering. The RC obstacle planner has a 0.25 m stop margin, 0.3 s on and
+1 s off timing. Raw point-cloud obstacle checks are disabled in its
+inside/outside filters. Inspect predicted objects and planning factors.
+A transient stop factor alone does not demonstrate braking.
+
+In a separate simulation a persistent 0.30 m UNKNOWN box at (−21.2, 16.1)
+produced 2.04 s of standstill with 0.62 m forward gap. The harness removed
+the simulated object after the measured stop. There is no timed release
+for a real obstacle in this patch. Until the live chain is verified, use a
+separate supervised stopping goal before the obstacle, such as the validated
+map goal (−21.20, 14.60, +1.57), and keep drive disabled if the area is occupied.
+Test with a soft prop in a closed area. Check sustained detection, zero
+trajectory and command, physical standstill while present and recovery only
+after removal. Never use a person as a target.
+
+## Through-route rehearsal on the marked draft
+
+The RC simulator ran the installed Autoware mission, path and velocity planners,
+MPC, command gate and nominal PWM plant. It used ideal odometry, a synthetic
+predicted object and a 0.65 real-time factor. The plant uses a simulated
+steering ratio of −143. It cannot verify C steering, real sensor delay, AEB,
+perception or NDT. I used ROS launch and Fast DDS shared memory in the
+restricted environment, with extra startup retries. I compared the generated
+parameter files and map to the field configuration.
+
+One accepted route reached standstill on the finish straight without an MRM
+transition. **The run failed three acceptance checks.**
+
+| Measurement | Full run |
+|---|---|
+| 2113 and 2157 | Each module held 3.60 s. Measured body-in-box dwell was 3.84 s each, with only 2.3 and 3.0 cm of box margin. |
+| 2222 and approach | Maximum sampled axle-to-reference distance about 0.10 m. No sampled footprint outside the road here. |
+| Elevator | Crossed and returned. Minimum gap to sampled 0.55–1.60 m high PCD returns was 0.126 m. |
+| Return lane **failed** | 60 footprint samples crossed the road edge between 107.58 and 110.54 s on 2255. A rapid steering reversal preceded the departure. |
+| Stage 3 | Stopped 2.00 s with 0.51 m forward gap. Departed after the harness removed the box. |
+| Physical speed in simulation **failed** | Peak 0.791 m/s leaving the first bay despite the requested 0.50 m/s. |
+| Finish **failed** | Stopped at (5.957, 25.214), 0.593 m from the test goal, outside 0.30 m. |
+
+An experimental increase in tracking weights and extra MPC smoothing still
+produced a departure in the isolated turn. Those settings were discarded.
+The independent nominal kinematic bench passed its scripted draft mission.
+It cannot establish that the Autoware stack or the car passes.
+
+## Comparing the proposed maps
+
+The source OSM files under `new_map_proposal` were left untouched. Each
+new folder has its own OSM and course settings plus the same PCD and Local
+projector. Both retain all 25 proposed lanelet IDs, the two distinct approaches
+and the proposed speed tags. I removed the backtrack through node 2108 on way
+2148 where the first bay boundary crossed its end seam and dropped the
+unused node 2428 from each copy. The new centerlines
+share nodes at lanelet joins. They were fitted to the two approaches, parking
+poses and sampled corridor clearances with a curvature penalty. I also ported
+the two parking signs, positioning the second line across the new bay width.
+
+Both proposals make a counterclockwise loop at the elevator. The unmodified
+midpoints led into mapped returns near (−21.9, −6.0). On both raw proposals,
+the old finish failed nominally and only 3/27 nearby goals were accepted.
+The road ends at approximately x = 6.82 m. The front extends 0.362 m from the
+reference point. I used **(6.00, 25.35, 0.006 rad)** as the test goal and
+kept the challenge marks intact. Reconcile that endpoint with the physical
+finish before grading. Both packaged maps passed 27/27 full-route variations
+and 192/216 overall. The remaining failures were perturbed intermediate
+return goals. The proposed 8 km/h lane cap also precludes a 3 m/s challenge
+speed. The 0.50 m/s field request is independent of that higher lane cap.
+
+To repeat the first-turn comparison, run
+`lab3/track1.sh compare-turns --out tmp/track1/first-turn.csv`.
+Each map got 33 bicycle trials from bay 2 at a requested 0.50 m/s. Steering
+time constants were 0.10, 0.27 and 0.40 s. For each lag I ran one nominal
+case and five seeds each with independent XY and yaw noise at 0.02 and
+0.05 in meters and radians. These small random errors do not model the
+meter-scale localization event. All trials entered the corridor.
+
+| Map | First-turn lane departures | Worst cross-track error | Smallest sampled PCD gap |
+|---|---:|---:|---:|
+| Marked draft | 0/33 | 7.8 cm | 26.7 cm |
+| v2.1, diagonal approach | 0/33 | 3.6 cm | 24.1 cm |
+| v2.2, early bend then short straight | 14/33 | 7.2 cm | 2.6 cm |
+
+![How the two planned lanes and ROS simulation traces enter the corridor](figures/stage2.png)
+
+I also requested the same short ROS mission on each proposal, from 2136
+through the second bay and around the elevator to the northbound lane.
+The plot shows those runs. Both held in the second box for 3.90 s.
+Between x = −15.6 m after parking and the first crossing of y = −3.7 m,
+the v2.1 trace stayed inside the road with a maximum sampled reference error
+of 7.3 cm. The v2.2 trace reached 10.6 cm error, with 28 samples outside
+the edge starting near (−20.95, −0.70) and a minimum gap of 1.7 cm to mapped
+returns. Both later overlapped mapped returns in the elevator section.
+The v2.1 run also had simulated transform timeouts, which confound a direct
+comparison of the two Autoware runs. The short missions skip bay 1 and
+stage 3, so their full-course checks cannot pass.
+
+A second v2.1 run by itself reproduced the first-turn result. It had
+zero first-turn edge violations and a 7.2 cm maximum reference error.
+It still reported TF timeouts and nine MRM entries. Its first later
+departure was near (−23.44, −7.95) in the elevator loop. Parallel simulation
+alone does not explain the timing problem. No controller or diagnostic
+threshold was relaxed to make the runs pass.
+
+**Prefer v2.1 for the next supervised first-turn comparison.** The shared
+elevator entrance is still too tight to recommend either for autonomous use.
+Both nominal scripted full-course runs reached the end. The simulated body
+came within about 1 mm of selected point-cloud returns near the turn.
+These planar gaps are only a screening measurement. Survey the protrusion
+around (−21.9, −6.0) on site and revise the approach bounds if appropriate.
+The earlier real localization disagreement dwarfs those margins.
+
+## Elevator trial
+
+Keep v2.1 for the initial manual localization baseline. The separate
+`v2.1-trial` map retains the first diagonal, lane IDs, two parking controls,
+PCD, projector and finish. It moves the southbound reference on 2435 from
+x = −21.605 to −21.427 m near y = −6 m, away from the protrusion.
+The inbound and return boundaries are provisional. Verify them on site.
+
+![Original and revised elevator geometry over two height bands](figures/elevator-comparison.png)
+
+The peak right turn on 2489 moves approximately 37 cm south, changing
+radius from 1.36 to 1.19 m. The following left opens from 1.14 to 1.29 m
+on 2498. The return on 2512 moves about 11 cm toward positive X near the
+same protrusion. The maximum reference steering magnitude on the loop
+decreases from 0.297 to 0.262 rad. The modified OSM needs a physical survey.
+
+All three proposals with the optional follow-line profile accepted 27/27
+full-route variations in the native mission planner. The old intermediate
+goal (−21.8, −5.46, −1.56) now lies outside the revised entrance.
+The trial accepted 0/27 variations there and 173/216 across the original
+test matrix. For diagnostic requests from the recorded approach, points
+on 2435 (−21.783, −2.794, −1.417) and 2512 (−21.752, −3.804, 1.656)
+each accepted 27/27. Units are metres and radians. A single through goal
+avoids an unintended stop at the bend.
+
+### Path consistency
+
+The optional profile checks the reference, reduces lane limits on curves
+of at least 0.70 inverse metres, narrows the elastic band's adjustment
+and increases lateral tracking weights. MPT still has steering constraints,
+the outside-road check and the normal obstacle and stop processing. It can
+deviate from the line. The profile never publishes a replacement trajectory.
+
+The [bicycle comparison](../README.md#follow-the-authored-path) used the
+same 33 lag and noise cases as the first-turn tests. All finished.
+This test exercises the geometry and lane limits with a separate tracker.
+
+| Elevator geometry | Bend speed request | Runs outside the road | Minimum projected gap |
+|---|---:|---:|---:|
+| v2.1 | 0.50 m/s | 20/33 | 0 cm |
+| v2.1 | 0.35 m/s | 19/33 | 0 cm |
+| v2.1-trial | 0.50 m/s | 0/33 | 14.9 cm |
+| v2.1-trial | 0.35 m/s | 0/33 | 13.8 cm |
+
+I also tested the ROS planner, follower, gate and nominal RC plant
+between (−21.783, −2.794) southbound and (−21.783, −2.297) northbound.
+The sandbox used isolated shared-memory transport and ROS launch with
+stock containers. The plant supplies pose directly, so these tests
+do not measure NDT. The table compares representative runs, including
+transform timeouts that triggered emergency stops. Those interruptions
+confound comparisons of the controller settings.
+
+| Map and profile | Max car-to-plan error near 2498 | Road samples outside | Emergency entries | Lower-band gap |
+|---|---:|---:|---:|---:|
+| v2.1, standard | 6.6 cm | 36 | 6 | 5.1 cm |
+| v2.1, follow-line | 2.6 cm | 0 | 44 | 8.5 cm |
+| Trial, follow-line | 2.8 cm | 0 | 12 | 11.7 cm |
+| Trial, follow-line, 0.45× simulator clock | 2.9 cm | 0 | 0 | 11.7 cm |
+
+The original v2.1 trajectory near 2498 was within 1.6 cm of its reference
+while the car cut inside. A preliminary geometry-only trial still crossed
+the inside edge by 6.6 cm. A higher optimizer weight experiment failed to
+engage. No diagnostic threshold was relaxed. The last run peaked at
+0.526 m/s and stopped 0.42 m short of its test goal, failing both checks.
+These short tests omit the bays and stage 3 and cannot pass the full mission.
+
+The projected gap uses points with map Z of 0.55–1.60 m. The lower band
+uses 0.20–0.45 m. Neither is height above a surveyed floor. In particular,
+some points near (−21.80, −6.04) are more than a metre high. A projected
+overlap cannot establish physical contact. Verify that feature and the
+lower returns near (−22.79, −7.33) on site with the real chassis and sensor
+mounts. Hold off on autonomous running.

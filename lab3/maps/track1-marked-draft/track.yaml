@@ -1,7 +1,7 @@
 status: hand-marked planning draft; survey pending
 frame: map
-# Both parking legs fit within 16 m. The finish is on the 27.5 m straight.
-forward_path_length_m: 16.0
+# Keep the return path out of the preview during the approach to the elevator.
+forward_path_length_m: 7.0
 # The elevator semicircle is only 3 m long.
 center_line_resolution_m: 0.10
 optimizer_point_interval_m: 0.20
@@ -29,7 +29,7 @@ parking_dwell_s: 3
 turn_area_centre_xy:
 - -22.8
 - -9.0
-# The elevator entry is on 2215 and the U-turn starts on 2248.
+# The crossing on 4025 separates the approach on 2215 from the bend on 2248.
 # The return rejoins the corridor on 2255.
 nominal_turn_area_width_m: 4.0
 temporary_obstacle_xy:
@@ -69,5 +69,5 @@ assumptions:
   of travel, then returns to the corridor.
 - Segment 4 starts at the straight tangent after the corner and the two distances
   on slide 8. Original marks are retained for comparison.
-- The lanelet file describes a path. Two parking stops require two goal requests and
-  dwell logic.
+- Stop signs on 2113 and 2157 request a dwell on a through route. The physical
+  stopping positions still need verification with Car C.

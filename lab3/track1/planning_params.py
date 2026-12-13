@@ -56,7 +56,7 @@ def write_behavior_params(defaults, out, forward_length):
     return path
 
 
-def write_cornering_params(config, out, enabled=True):
+def write_cornering_params(config, out, enabled=True, follow_line=False):
     """Apply the corridor tuning to complete ROS parameter files, preserving other limits."""
     from ament_index_python.packages import get_package_share_directory
 
@@ -65,6 +65,8 @@ def write_cornering_params(config, out, enabled=True):
     sources = {
         'lanelet2_map_loader': out / 'lanelet2_map_loader.param.yaml',
         'behavior_path_planner': out / 'behavior_path_planner.param.yaml',
+        'behavior_velocity_planner': lane / 'behavior_planning/behavior_velocity_planner/behavior_velocity_planner.param.yaml',
+        'stop_line': lane / 'behavior_planning/behavior_velocity_planner/stop_line.param.yaml',
         'path_optimizer': out / 'path_optimizer.param.yaml',
         'velocity_smoother': out / 'velocity_smoother.param.yaml',
         'drivable_area_expansion': lane / 'behavior_planning/behavior_path_planner/drivable_area_expansion.param.yaml',
@@ -73,6 +75,11 @@ def write_cornering_params(config, out, enabled=True):
         'vehicle_cmd_gate': upstream / 'control/vehicle_cmd_gate/vehicle_cmd_gate.param.yaml',
     }
     tuning = yaml.safe_load(Path(__file__).with_name('cornering.yaml').read_text()) if enabled else {}
+    if follow_line:
+        if not enabled:
+            raise ValueError('follow-line requires the Track 1 cornering profile')
+        for name, changes in yaml.safe_load(Path(__file__).with_name('follow_line.yaml').read_text()).items():
+            tuning[name].update(changes)
     for name, source in sources.items():
         params = yaml.safe_load(source.read_text())
         for key, value in tuning.get(name, {}).items():
@@ -90,6 +97,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('track', type=Path, help='marked Track 1 track.yaml')
     parser.add_argument('out', type=Path, help='output directory for the parameter files')
+    parser.add_argument('--follow-line', action='store_true', help='use the authored reference profile')
     args = parser.parse_args()
     config = Path(__file__).resolve().parents[2] / 'src/launcher/autosdv_launch/config'
     rc = config / 'planning_rc'
@@ -99,7 +107,8 @@ def main():
     write_behavior_params(rc / 'behavior_path_planner.param.yaml', args.out, track['forward_path_length_m'])
     write_optimizer_params(rc / 'path_optimizer.param.yaml', args.out, track['optimizer_point_interval_m'])
     write_smoother_params(rc / 'velocity_smoother.param.yaml', args.out, track['dense_velocity_smoother_preview'])
-    write_cornering_params(config, args.out, enabled=track.get('track1_cornering', False))
+    write_cornering_params(config, args.out, enabled=track.get('track1_cornering', False),
+                           follow_line=args.follow_line)
 
 
 if __name__ == '__main__':

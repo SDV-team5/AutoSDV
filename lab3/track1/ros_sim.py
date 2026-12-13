@@ -14,6 +14,8 @@ import yaml
 
 from bench import DWELL, STOPPED, assess, clearance, footprint, save_results
 from course import BOX_SIZE, BOX_X, BOX_Y, END, PARK_BOX, PARK_GOAL, write_map
+from marked_bench import assess_marked
+from map_dir import map_directory
 from autosdv_lab3.route import AdApi, Leg
 from planning_params import (
     write_behavior_params, write_cornering_params, write_map_loader_params, write_optimizer_params,
@@ -148,7 +150,8 @@ def planner_stack(log_path):
     return frames
 
 
-def drive(node, stack, rows, command_trace, planner_log, marked=None, plan_trace=None):
+def drive(node, stack, rows, command_trace, planner_log, marked=None, plan_trace=None, field=False,
+          emergency_events=None):
     from autoware_adapi_v1_msgs.msg import MrmState
     from autoware_control_msgs.msg import Control
     from autoware_vehicle_msgs.msg import VelocityReport
@@ -167,6 +170,8 @@ def drive(node, stack, rows, command_trace, planner_log, marked=None, plan_trace
         start = as_pose(marked['start_pose'])
         bays = [(as_pose(p), box) for p, box in zip(marked['parking_poses'],
                 marked['parking_boxes_xmin_xmax_ymin_ymax'], strict=True)]
+        if field:
+            bays = []
         finish = as_pose(marked['goal_pose'])
         ox, oy = marked['temporary_obstacle_xy']
     else:
@@ -223,6 +228,8 @@ def drive(node, stack, rows, command_trace, planner_log, marked=None, plan_trace
                 MrmState.MRM_OPERATING, MrmState.MRM_SUCCEEDED, MrmState.MRM_FAILED):
             if emergency_since is None or last_mrm is None or now - last_mrm > 1.:
                 emergency_since = now
+                if emergency_events is not None:
+                    emergency_events.append(now)
         else:
             emergency_since = None
         last_mrm = now
@@ -262,7 +269,7 @@ def drive(node, stack, rows, command_trace, planner_log, marked=None, plan_trace
                         gap = oy - BOX_SIZE/2 - max(py for _, py in body)
                     else:
                         gap = min(py for _, py in body) - (oy + BOX_SIZE/2)
-                    waiting = abs(ego[0]-ox) < .6 and 0 < gap < 6.5 and v < STOPPED
+                    waiting = abs(ego[0]-ox) < .6 and 0 < gap < (1.0 if field else 6.5) and v < STOPPED
                     stopped_since = (t if stopped_since is None else stopped_since) if waiting else None
                     if stopped_since is not None and t - stopped_since >= 2.0:
                         present = False
@@ -272,7 +279,7 @@ def drive(node, stack, rows, command_trace, planner_log, marked=None, plan_trace
         msg.objects = [box] if present else []
         objects.publish(msg)
         # This publisher lives only on the isolated RC simulator's domain.
-        cap.publish(velocity_limit(3.0 * 3.6))
+        cap.publish(velocity_limit(1.8 if field else 3.0 * 3.6))
 
     node.create_timer(.05, tick)
 
@@ -323,7 +330,15 @@ def drive(node, stack, rows, command_trace, planner_log, marked=None, plan_trace
             raise RuntimeError(f"expected sim actuator ki_speed={marked['sim_ki_speed']}, got {actual}")
         print(f'Confirmed MTK sim actuator ki_speed={actual:g}', flush=True)
     if marked and (marked.get('centerline_goals') is True or 'forward_path_length_m' in marked):
-        verify_goal_planner(node, marked.get('centerline_goals') is True, marked.get('forward_path_length_m'))
+        verify_goal_planner(node, field or marked.get('centerline_goals') is True, marked.get('forward_path_length_m'))
+    if field:
+        from rcl_interfaces.srv import GetParameters
+        remote = '/planning/scenario_planning/lane_driving/behavior_planning/behavior_velocity_planner'
+        names = ['behavior_output_path_interval', 'stop_line.stop_duration_sec']
+        result = parameter_call(node, remote, GetParameters, 'get_parameters', GetParameters.Request(names=names))
+        spacing, duration = [val.double_value for val in result.values]
+        if not 0 < spacing <= .10 or not duration >= marked['parking_dwell_s']:
+            raise RuntimeError(f'Unexpected behavior velocity settings: spacing={spacing}, dwell={duration}')
     if marked and 'center_line_resolution_m' in marked:
         from rcl_interfaces.srv import GetParameters
         result = parameter_call(node, '/map/lanelet2_map_loader', GetParameters, 'get_parameters',
@@ -399,7 +414,7 @@ def drive(node, stack, rows, command_trace, planner_log, marked=None, plan_trace
                 raise RuntimeError(f'{name}: no departure in 15 simulated seconds; ' + ', '.join(detail))
             return False
 
-        wait(arrived, 240., name)
+        wait(arrived, 440. if field else 240., name)
         if bay is not None:
             # Dwell from fresh odometry, inside the marked bay for the whole interval.
             def dwelled():
@@ -420,11 +435,17 @@ def drive(node, stack, rows, command_trace, planner_log, marked=None, plan_trace
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument('--out', type=Path, required=True, help='parent directory for a new run')
-    ap.add_argument('--map', type=Path, help='MTK map directory with two parking boxes in track.yaml')
+    ap.add_argument('--map', type=map_directory, help='draft, v2.1, v2.1-trial, v2.2 or an MTK map directory')
+    ap.add_argument('--field', action='store_true', help='one through route, mapped stops and 0.50 m/s cap (requires --map)')
+    ap.add_argument('--follow-line', action='store_true', help='check the authored line and slow tight bends (requires --field)')
     ap.add_argument('--rviz', action='store_true', help='show the route and simulated vehicle in RViz')
     ap.add_argument('--web-addr', default='127.0.0.1:8095', help='play_launch web listener inside this container')
     ap.add_argument('--domain', type=int, default=68, choices=range(1, 102), metavar='1..101')
     args = ap.parse_args()
+    if args.field and not args.map:
+        ap.error('--field requires --map')
+    if args.follow_line and not args.field:
+        ap.error('--follow-line requires --field and --map')
     if not shutil.which('play_launch'):
         ap.exit(2, 'play_launch is unavailable; source the built AutoSDV ROS environment.\n')
     import rclpy
@@ -437,6 +458,12 @@ def main():
     marked = None
     if args.map:
         track = args.map.resolve()
+        if args.follow_line:
+            from follow_line import prepare_map
+            try:
+                track = prepare_map(track, out / 'map')
+            except ValueError as error:
+                ap.error(str(error))
         marked = yaml.safe_load((track / 'track.yaml').read_text())
     else:
         track = out / 'map'
@@ -471,15 +498,18 @@ def main():
             ap.error(str(error))
         launch_args.append(f'rc_behavior_path_param_path:={planner_file}')
     if marked and marked.get('track1_cornering'):
-        write_cornering_params(ROOT / 'src/launcher/autosdv_launch/config', out)
+        write_cornering_params(ROOT / 'src/launcher/autosdv_launch/config', out, follow_line=args.follow_line)
         launch_args.append(f'rc_corner_config_dir:={out}')
+    if args.field:
+        launch_args.extend(['real_time_factor:=0.65', 'lockstep_timeout:=8.0'])
     # No other simulation or car may receive this run's route, limit or object messages.
     rclpy.init()
     node = rclpy.create_node('track1_corridor_test', parameter_overrides=[Parameter('use_sim_time', value=True)])
     rows = []
+    emergency_events = []
     stack = None
     container_args = ['--container-mode', 'stock'] if args.map else []
-    centerline_goals = bool(marked and marked.get('centerline_goals') is True)
+    centerline_goals = args.field or bool(marked and marked.get('centerline_goals') is True)
     planner_log = out / 'play_log/latest/node/behavior_planning_container/err'
     try:
         time.sleep(2.)
@@ -503,15 +533,17 @@ def main():
                                    'latest_motor_pwm', 'latest_feedback_mps'))
                 plans = csv.writer(path_log)
                 plans.writerow(('sim_s', 'trajectory_stamp_s', 'point', 'x', 'y', 'target_speed_mps'))
-                drive(node, stack, rows, commands, planner_log, marked, plans)
+                drive(node, stack, rows, commands, planner_log, marked, plans, field=args.field,
+                      emergency_events=emergency_events)
         if marked:
-            from marked_bench import assess_marked
-            report = assess_marked(rows, marked, track)
+            report = assess_marked(rows, marked, track, field=args.field)
         else:
             report = assess(rows)
         report['passed'] = all(report['checks'].values())
     except (RuntimeError, OSError, ValueError, KeyboardInterrupt) as e:
         report = {'passed': False, 'error': str(e) or 'interrupted'}
+        if args.field and len(rows) > 1 and isinstance(e, (RuntimeError, KeyboardInterrupt)):
+            report.update(assess_marked(rows, marked, track, field=True))
         if planner_crash(planner_log):
             report['behavior_planning_stderr'] = str(planner_log.relative_to(out))
         if rows:
@@ -524,6 +556,12 @@ def main():
         rclpy.try_shutdown()
     if args.map:
         report['container_mode'] = 'stock'
+        report['field_through_route'] = args.field
+        report['follow_line'] = args.follow_line
+        report['emergency_stop_events_s'] = emergency_events
+        if args.follow_line and 'checks' in report:
+            report['checks']['no_emergency_stops'] = not emergency_events
+            report['passed'] = report['passed'] and not emergency_events
         report['centerline_goals_requested'] = centerline_goals
     if 'behavior_planning_stderr' in report:
         frames = planner_stack(planner_log)

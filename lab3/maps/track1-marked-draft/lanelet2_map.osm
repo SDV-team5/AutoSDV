@@ -3176,6 +3176,11 @@
     <tag k="local_y" v="-9.2595"/>
     <tag k="ele" v="0.0953"/>
   </node>
+  <node id="4020" lat="" lon="">
+    <tag k="local_x" v="-21.271354"/>
+    <tag k="local_y" v="-8.36124"/>
+    <tag k="ele" v="0.063123"/>
+  </node>
   <node id="2232" lat="" lon="">
     <tag k="local_x" v="-21.2774"/>
     <tag k="local_y" v="-9.8871"/>
@@ -3265,6 +3270,11 @@
     <tag k="local_x" v="-22.36190"/>
     <tag k="local_y" v="-9.59375"/>
     <tag k="ele" v="0.0488"/>
+  </node>
+  <node id="4021" lat="" lon="">
+    <tag k="local_x" v="-22.270063"/>
+    <tag k="local_y" v="-8.36124"/>
+    <tag k="ele" v="0.062724"/>
   </node>
   <node id="2286" lat="" lon="">
     <tag k="local_x" v="-22.2727"/>
@@ -4921,6 +4931,46 @@
     <tag k="local_y" v="25.23000"/>
     <tag k="ele" v="0.2893"/>
   </node>
+  <node id="4000" lat="" lon="">
+    <tag k="local_x" v="-8.134"/>
+    <tag k="local_y" v="1.424"/>
+    <tag k="ele" v="-0.047"/>
+  </node>
+  <node id="4001" lat="" lon="">
+    <tag k="local_x" v="-8.134"/>
+    <tag k="local_y" v="2.236"/>
+    <tag k="ele" v="-0.047"/>
+  </node>
+  <node id="4002" lat="" lon="">
+    <tag k="local_x" v="-8.134"/>
+    <tag k="local_y" v="2.2760000000000002"/>
+    <tag k="ele" v="-0.047"/>
+  </node>
+  <node id="4003" lat="" lon="">
+    <tag k="local_x" v="-8.134"/>
+    <tag k="local_y" v="2.3560000000000003"/>
+    <tag k="ele" v="-0.047"/>
+  </node>
+  <node id="4010" lat="" lon="">
+    <tag k="local_x" v="-15.6711"/>
+    <tag k="local_y" v="1.296"/>
+    <tag k="ele" v="0.066"/>
+  </node>
+  <node id="4011" lat="" lon="">
+    <tag k="local_x" v="-15.6711"/>
+    <tag k="local_y" v="2.327"/>
+    <tag k="ele" v="0.066"/>
+  </node>
+  <node id="4012" lat="" lon="">
+    <tag k="local_x" v="-15.6711"/>
+    <tag k="local_y" v="2.367"/>
+    <tag k="ele" v="0.066"/>
+  </node>
+  <node id="4013" lat="" lon="">
+    <tag k="local_x" v="-15.6711"/>
+    <tag k="local_y" v="2.447"/>
+    <tag k="ele" v="0.066"/>
+  </node>
   <way id="2085">
     <nd ref="733"/>
     <nd ref="734"/>
@@ -5670,8 +5720,14 @@
     <tag k="type" v="line_thin"/>
     <tag k="subtype" v="solid"/>
   </way>
-  <way id="2246">
+  <way id="4022">
     <nd ref="2213"/>
+    <nd ref="4020"/>
+    <tag k="type" v="line_thin"/>
+    <tag k="subtype" v="solid"/>
+  </way>
+  <way id="2246">
+    <nd ref="4020"/>
     <nd ref="2232"/>
     <nd ref="2233"/>
     <nd ref="2234"/>
@@ -5683,8 +5739,14 @@
     <tag k="type" v="line_thin"/>
     <tag k="subtype" v="solid"/>
   </way>
-  <way id="2247">
+  <way id="4023">
     <nd ref="2210"/>
+    <nd ref="4021"/>
+    <tag k="type" v="line_thin"/>
+    <tag k="subtype" v="solid"/>
+  </way>
+  <way id="2247">
+    <nd ref="4021"/>
     <nd ref="2286"/>
     <nd ref="2285"/>
     <nd ref="2240"/>
@@ -6010,7 +6072,7 @@
     <nd ref="3441"/>
     <tag k="type" v="virtual"/>
   </way>
-  <way id="3702">
+  <way id="4024">
     <nd ref="3441"/>
     <nd ref="3442"/>
     <nd ref="3443"/>
@@ -6020,6 +6082,10 @@
     <nd ref="3447"/>
     <nd ref="3448"/>
     <nd ref="3449"/>
+    <nd ref="3450"/>
+    <tag k="type" v="virtual"/>
+  </way>
+  <way id="3702">
     <nd ref="3450"/>
     <nd ref="3451"/>
     <nd ref="3452"/>
@@ -6220,6 +6286,44 @@
     <nd ref="4176"/>
     <tag k="type" v="virtual"/>
   </way>
+  <way id="4004">
+    <nd ref="4000"/>
+    <nd ref="4001"/>
+    <tag k="type" v="stop_line"/>
+  </way>
+  <way id="4005">
+    <nd ref="4002"/>
+    <nd ref="4003"/>
+    <tag k="type" v="traffic_sign"/>
+    <tag k="subtype" v="stop_sign"/>
+    <tag k="height" v="0.1"/>
+  </way>
+  <way id="4014">
+    <nd ref="4010"/>
+    <nd ref="4011"/>
+    <tag k="type" v="stop_line"/>
+  </way>
+  <way id="4015">
+    <nd ref="4012"/>
+    <nd ref="4013"/>
+    <tag k="type" v="traffic_sign"/>
+    <tag k="subtype" v="stop_sign"/>
+    <tag k="height" v="0.1"/>
+  </way>
+  <relation id="4006">
+    <member type="way" ref="4004" role="ref_line"/>
+    <member type="way" ref="4005" role="refers"/>
+    <tag k="type" v="regulatory_element"/>
+    <tag k="subtype" v="traffic_sign"/>
+    <tag k="sign_type" v="stop_sign"/>
+  </relation>
+  <relation id="4016">
+    <member type="way" ref="4014" role="ref_line"/>
+    <member type="way" ref="4015" role="refers"/>
+    <tag k="type" v="regulatory_element"/>
+    <tag k="subtype" v="traffic_sign"/>
+    <tag k="sign_type" v="stop_sign"/>
+  </relation>
   <relation id="2087">
     <member type="way" role="centerline" ref="4406"/>
     <member type="way" role="left" ref="2085"/>
@@ -6263,6 +6367,7 @@
     <tag k="one_way" v="yes"/>
   </relation>
   <relation id="2113">
+    <member type="relation" ref="4006" role="regulatory_element"/>
     <member type="way" role="centerline" ref="3201"/>
     <member type="way" role="left" ref="2146"/>
     <member type="way" role="right" ref="2148"/>
@@ -6293,6 +6398,7 @@
     <tag k="one_way" v="yes"/>
   </relation>
   <relation id="2157">
+    <member type="relation" ref="4016" role="regulatory_element"/>
     <member type="way" role="centerline" ref="3204"/>
     <member type="way" role="left" ref="2173"/>
     <member type="way" role="right" ref="2175"/>
@@ -6336,6 +6442,16 @@
     <member type="way" role="centerline" ref="3700"/>
     <member type="way" role="left" ref="2220"/>
     <member type="way" role="right" ref="2221"/>
+    <tag k="type" v="lanelet"/>
+    <tag k="subtype" v="road"/>
+    <tag k="speed_limit" v="2"/>
+    <tag k="location" v="urban"/>
+    <tag k="one_way" v="yes"/>
+  </relation>
+  <relation id="4025">
+    <member type="way" role="centerline" ref="4024"/>
+    <member type="way" role="left" ref="4022"/>
+    <member type="way" role="right" ref="4023"/>
     <tag k="type" v="lanelet"/>
     <tag k="subtype" v="road"/>
     <tag k="speed_limit" v="2"/>
