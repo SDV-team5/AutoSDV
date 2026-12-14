@@ -1,8 +1,10 @@
 # Track 1 field investigation
 
 **Keep the current point cloud for testing. Hold off on an autonomous lap.**
-First verify tracking through 2222, steering on the actual C chassis, bay clearances,
-and stop behavior with a physical test object. The two recordings contain no
+The team reports that both Stage 1 stops and the Stage 3 obstacle stop
+worked on `09c288b`. The first turn and the U-turn near 2476 still failed.
+The site report describes a possible wrong-turn localization match. The
+available bags predate that trial. The two recordings contain no
 independent ground truth. Times below are seconds from the start of each bag.
 
 ## Versions and evidence
@@ -168,6 +170,61 @@ investigative flags, not engagement criteria. The two poses can agree and
 both be wrong. I replayed the recorded localization topics around 400–415 s
 and observed both the direction warning and the subsequent missing NDT
 updates. During sensor-only replay the live stack supplies those topics.
+
+### Timed NDT comparison
+
+I replayed the December 11 afternoon bag twice, starting at 65 s. Both
+tests used the v2.1 map, Autoware 1.5.0 CPU NDT, the recorded LiDAR, ZED
+IMU, wheel reports and the RViz initialization request at 74.74 s. Neither
+test consumed the recorded localization outputs. The baseline kept
+corrections on. The comparison used `--mode shadow --after 92` to close the
+correction input at 169.8 s, just before the old first turn. The longer
+timer accounts for the long wait before the car moved. For a new field
+test start close to the bend and use the 10 s default.
+
+![Paired CPU replays of the first turn showing similar heading but diverging estimates of position and height](figures/ndt-test.png)
+
+At 170 s the two EKFs were less than 1 cm apart. At 183 s the difference
+was **2.04 m in XY and 3.5° in yaw**, interpolating the 10 Hz log samples
+at odometry timestamps. The continuously corrected height rose from
+0.37 m to 1.11 m. The other filter held height at 0.36 m because it had
+no new height observations. Both headings indicated a left turn from
+175 to 183 s. The difference shows how much the pose updates influenced
+the old result. It cannot tell us which position was correct or prove
+what happened near 2476 in the later field trial.
+
+I also tested 47 subsampled scans from 172–186 s against the original PCD
+using the CPU multigrid NDT library at 2 m resolution. I propagated the
+172 s pose with unscaled forward wheel speed and corrected IMU yaw rate.
+I tried ten yaw offsets per scan, holding the other seed coordinates fixed.
+With no yaw perturbation, 39/47 matches passed the iteration and likelihood
+screen. All 39 were within 11° of the propagated yaw. With a deliberately
+wrong −90° seed, 4/47 passed and three remained within 20° of a quarter
+turn error. No +90° seeds passed. A bad seed can survive this screen.
+This does not demonstrate a spontaneous quarter turn from a good seed.
+
+The [NDT matcher](https://autowarefoundation.github.io/autoware_core/main/localization/autoware_ndt_scan_matcher/)
+uses an EKF-derived initial pose. In shadow mode NDT can still follow a
+drifting seed. Compare against measured marks and video. Look for the
+first disagreement in twist direction, yaw, lateral position or height.
+The [EKF diagnostics](https://autowarefoundation.github.io/autoware_core/main/localization/autoware_ekf_localizer/)
+stay active. This profile warns after 50 cycles and reports an error
+after 100 cycles without a pose update, about one and two seconds.
+
+In a separate 10 s cutoff replay I observed 100 corrections delivered
+to the EKF. One more raw result arrived during deactivation and never
+reached the filter. In a single-PCD shadow run 100 corrections reached
+the EKF, then another 120 raw results remained visible. I also verified
+two successive initializations and cutoffs in one session. These were
+CPU replays. The field launch was expanded without executing hardware.
+The new one-direction cloud and site bag were unavailable for comparison.
+
+Keep both PCDs. A single-direction recording changes coverage and the
+vehicle viewpoints represented in the cloud. It cannot guarantee that two
+similar walls will be distinguishable. Compare the same recorded sensor
+stream against both clouds, initializing from the same physical mark in
+each map frame. Check surveyed corners, wall thickness and turn exits
+before registering the lanelets to a new SLAM frame.
 
 ### Replay candidate
 

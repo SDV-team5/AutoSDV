@@ -9,6 +9,7 @@ from pathlib import Path
 import tempfile
 
 from watch_localization import Watch
+from ndt_window import STATUS, TWIST
 
 ESTIMATOR = '/localization/pose_estimator/'
 FOLLOWER = '/control/trajectory_follower/'
@@ -17,6 +18,8 @@ ADAPI = 'autoware_adapi_v1_msgs/'
 DEBUG = 'autoware_internal_debug_msgs/'
 # Key, topic, interface. Nothing here publishes commands or calls vehicle services.
 TOPICS = [
+    ('ndt_test', STATUS, 'std_msgs/String'),
+    ('gyro_odom', TWIST, 'geometry_msgs/TwistWithCovarianceStamped'),
     ('mode', '/api/operation_mode/state', ADAPI+'OperationModeState'),
     ('route', '/api/routing/state', ADAPI+'RouteState'),
     ('init', '/api/localization/initialization_state', ADAPI+'LocalizationInitializationState'),
@@ -46,7 +49,7 @@ TOPICS = [
 ]
 MODULES = ('stop_line', 'obstacle_stop', 'obstacle_slow_down', 'obstacle_cruise', 'goal_planner')
 TOPICS += [(key, FACTORS+key, 'autoware_internal_planning_msgs/PlanningFactorArray') for key in MODULES]
-LATCHED = {'mode', 'route', 'init', 'mrm', 'request'}
+LATCHED = {'mode', 'route', 'init', 'mrm', 'request', 'ndt_test'}
 
 
 def seconds(stamp):
@@ -56,6 +59,18 @@ def seconds(stamp):
 def yaw(pose):
     q = pose.orientation
     return math.atan2(2*(q.w*q.z+q.x*q.y), 1-2*(q.y*q.y+q.z*q.z))
+
+
+def yaw_gap(ndt, headings):
+    """Signed NDT minus EKF yaw in degrees, at the scan stamp, across +/- pi."""
+    def wrap(value):
+        return math.atan2(math.sin(value), math.cos(value))
+
+    t, _, _, angle = ndt
+    for (a, p), (b, q) in zip(headings, list(headings)[1:]):
+        if a <= t <= b and 0 < b-a <= .1:
+            return math.degrees(wrap(angle-p-wrap(q-p)*(t-a)/(b-a)))
+    return None
 
 
 def label(msg, field, names):
@@ -136,6 +151,7 @@ class Monitor:
     def __init__(self, event):
         self.event = event
         self.loc = Watch()
+        self.headings = deque(maxlen=200)
         self.last = {}
         self.errors = {}
         self.previous = {}
@@ -207,6 +223,7 @@ class Monitor:
             row = stamp, p.position.x, p.position.y
             if key == 'odom':
                 self.loc.ekf.append(row)
+                self.headings.append((stamp, yaw(p)))
             else:
                 self.loc.ndt.append((*row, yaw(p)))
         elif key == 'wheel':
@@ -219,7 +236,9 @@ class Monitor:
         elif key == 'objects':
             msg = len(msg.objects)
         self.last[key] = stamp, msg
-        if key in ('mrm', 'system_mrm', 'hazard', 'request', 'diagnostics'):
+        if key == 'ndt_test':
+            self.change('ndt_test', dict(status=msg.data))
+        elif key in ('mrm', 'system_mrm', 'hazard', 'request', 'diagnostics'):
             self.change('safety', self.safety())
         elif key in (*MODULES, 'factors'):
             # Keep brief stop/avoidance changes even between regular CSV samples.
@@ -253,6 +272,11 @@ class Monitor:
             row[prefix+'_yaw_deg'] = math.degrees(yaw(pose)) if pose else None
         row['yaw_rate_dps'] = math.degrees(odom.twist.twist.angular.z) if odom else None
         row['ndt_ekf_m'] = self.loc.gap() if odom and ndt else None
+        row['ndt_minus_ekf_deg'] = yaw_gap(self.loc.ndt[-1], self.headings) if odom and ndt else None
+        twist = self.get('gyro_odom', .5)
+        row['gyro_odom_dps'] = math.degrees(twist.twist.twist.angular.z) if twist else None
+        test = self.get('ndt_test')
+        row['ndt_test'] = test.data if test else None
         row['scan_points'] = self.get('cloud', .5)
         row['localization'] = self.loc.status(now)
         for name, key in [('ndt_iterations', 'iterations'), ('nvtl', 'score'), ('rss_m', 'rss')]:
@@ -313,6 +337,8 @@ def display(row):
         f"route={field('route')} gear={field('gear')} wheel={field('wheel_mps')} m/s "
         f"steer report={field('reported_steer_deg', 1)} deg",
         f"  Pose x y yaw(deg)  EKF {pose('ekf')}  NDT {pose('ndt')}  init={field('init')}",
+        f"  Gyro odom={field('gyro_odom_dps')} deg/s  NDT minus EKF={field('ndt_minus_ekf_deg', 1)} deg  "
+        f"{row.get('ndt_test') or ''}",
         f"  NDT {field('ndt_hz')} Hz age={field('ndt_age_s')}s NVTL={field('nvtl')}  {field('localization')}",
         f"  Plan {field('plan_source')} {field('plan_hz')} Hz target={field('plan_target_mps')} m/s "
         f"lateral={field('plan_cross_track_m')}m zero ahead={field('plan_stop_ahead_m')}m",

@@ -158,6 +158,70 @@ you need the original message streams.
   `/control/trajectory_follower/lateral/predicted_trajectory` in the map frame.
   See the [controller preview measurements](track1/FIELD_REPORT.md#mpc-preview).
 
+### Timed NDT test
+
+Use the RC transmitter in manual mode on a clear course. Stop the normal
+stack first and run only one stack in the ROS domain. This launcher starts
+the C chassis description, wheel reader, sensors, map, localization and RViz
+adaptors. It has **no actuator, controller, planning, collision avoidance
+or MRM**. Keep the car under direct manual control. Use a fresh terminal
+with `source install/setup.bash`. No rebuild is needed on a car running
+`09c288b`. Use the actual map name for that run.
+
+```sh
+lab3/track1.sh ndt-test --map v2.1 --after 10
+```
+
+In separate sourced terminals, start `lab3/record_track1.sh` and
+`lab3/track1.sh live-log --hz 5` before setting the initial pose.
+
+1. Park at a known mark just before the first turn. In RViz use **2D Pose
+   Estimate**. Check the direction of the car and how well the scan fits
+   the walls. Wait at rest. The timer starts after successful initialization
+   and fresh NDT, EKF and wheel/gyro twist messages. A gap over one second
+   during warmup restarts the timer. The timer checks message freshness.
+   You still need to verify the initial alignment visually.
+2. Wait for **OFF** from the test monitor. This is the default mode. It
+   closes the EKF correction input and requests matcher deactivation. OFF
+   requires a successful reply. The scan stream and EKF keep running.
+   Missing-pose warnings after cutoff are expected. Stop if the wheel,
+   IMU or EKF data become stale.
+3. Drive forward manually through one turn. Record the physical heading
+   and position at a marked exit or take synchronized video. Avoid reverse
+   and handling during a measurement because wheel speed is unsigned.
+   Reinitialize while stationary near 2476 for a separate short run.
+   A new initialization restarts NDT and the timer. Ctrl+C stops the test.
+
+Repeat at the same marks with the two comparison modes, one at a time.
+
+```sh
+lab3/track1.sh ndt-test --map v2.1 --mode shadow
+lab3/track1.sh ndt-test --map v2.1 --mode baseline
+```
+
+**SHADOW** blocks NDT corrections after the same interval while keeping
+the matcher running. The live log shows the gyro odometer yaw rate and
+the signed NDT minus EKF yaw in degrees at the scan timestamp. Check these
+alongside the XY gap, NDT height and point count. The raw pose remains on
+`/localization/pose_estimator/pose_with_covariance`. The recorder also
+captures `/track1/ndt_test/correction` (poses actually sent to the EKF)
+and `/track1/ndt_test/status`. **BASELINE** leaves corrections enabled.
+All three modes use the same relay. The normal field launcher is unchanged.
+
+To try a fresh one-direction map immediately after `lab3/to_pcd.sh`, use
+the single-cloud option. It leaves the existing map folders alone and
+loads no lanelets. Set the pose in the **new** cloud's frame.
+
+```sh
+lab3/track1.sh ndt-test --pcd lab3/map/pointcloud_map.pcd --mode shadow
+```
+
+Add `--replay` to any test for sensor-only bag playback via
+`lab3/play_bag.sh BAG` in another terminal. This uses the bag clock,
+no hardware drivers and CPU NDT. Add `--cuda` to replay on the car's GPU.
+Live tests always use CUDA. Avoid replaying the recorded localization outputs
+into a running localizer. See the [paired replays](track1/FIELD_REPORT.md#timed-ndt-comparison).
+
 ### Manual checks
 
 Keep v2.1 fixed for the localization baseline. Use a clear supervised test

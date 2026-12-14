@@ -3,6 +3,10 @@
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
 export PYTHONPATH="$root/src/lab/autosdv_waypoint_lab:$root/src/lab/autosdv_lab3:$root/src/planning/autosdv_speed_limit${PYTHONPATH:+:$PYTHONPATH}"
+if [[ ${1:-} == ndt-test ]]; then
+    shift
+    exec python3 "$root/lab3/track1/ndt_test.py" "$@"
+fi
 if [[ ${1:-} == live-log ]]; then
     shift
     exec python3 "$root/lab3/track1/live_log.py" "$@"

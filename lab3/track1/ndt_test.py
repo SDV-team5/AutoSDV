@@ -1,0 +1,139 @@
+"""Manual RC localization test. No planner, controller or actuator is launched."""
+import argparse
+import math
+import os
+from pathlib import Path
+import sys
+import tempfile
+
+import yaml
+
+from map_dir import map_directory
+from ndt_window import CORRECTION, TRIGGER
+from planning_params import write_map_loader_params
+
+ROOT = Path(__file__).resolve().parents[2]
+CFG = ROOT / 'src/lab/autosdv_lab3/config'
+CONFIG = ROOT / 'src/launcher/autosdv_launch/config'
+
+
+def arguments(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    maps = parser.add_mutually_exclusive_group(required=True)
+    maps.add_argument('--map', type=map_directory, help='v2.1, v2.1-trial, v2.2, draft or a complete map folder')
+    maps.add_argument('--pcd', type=Path, help='single local PCD without a registered Lanelet map')
+    parser.add_argument('--after', type=float, default=10., metavar='SECONDS',
+                        help='time with fresh NDT, EKF and wheel/gyro twist after initialization (default 10)')
+    parser.add_argument('--mode', choices=('off', 'shadow', 'baseline'), default='off',
+                        help='after warmup, stop NDT (default), observe without fusion, or keep fusion')
+    parser.add_argument('--replay', action='store_true', help='sensor bag on /clock, built-in CPU NDT, no drivers')
+    parser.add_argument('--cuda', action='store_true', help='use CUDA also during replay (always used live)')
+    parser.add_argument('--no-rviz', action='store_true', help='use an external RViz')
+    args = parser.parse_args(argv)
+    if not (math.isfinite(args.after) and args.after > 0):
+        parser.error('--after must be finite and positive')
+    if os.environ.get('FIELD_CAR', 'car_c') != 'car_c':
+        parser.error('Track 1 requires FIELD_CAR=car_c')
+    if args.pcd:
+        args.pcd = args.pcd.expanduser().resolve()
+        if not args.pcd.is_file() or args.pcd.stat().st_size == 0 or args.pcd.suffix.lower() != '.pcd':
+            parser.error('expected a nonempty local .pcd file')
+    return args
+
+
+def stack_options(args, params):
+    simulation = str(args.replay).lower()
+    opts = dict(
+        vehicle_id='car_c', map_path=str(args.map or args.pcd.parent),
+        use_gnss='false', use_ntrip='false', use_sim_time=simulation,
+        launch_vehicle='false', launch_vehicle_interface='false',
+        launch_control='false', launch_planning='false', launch_perception='false',
+        launch_empty_objects_publisher='false', launch_system='false',
+        launch_system_monitor='false', use_speed_limit='false',
+        launch_sensing_driver=str(not args.replay).lower(), launch_api='true',
+        launch_map=str(bool(args.map)).lower(), launch_localization='true',
+        pose_source='ndt' if args.replay and not args.cuda else 'cuda_ndt',
+        ndt_param_file=str(CFG / 'ndt_indoor_builtin.param.yaml'),
+        cuda_ndt_param_file=str(CFG / 'ndt_indoor_builtin.param.yaml'),
+        ndt_voxel_grid_param_file=str(CFG / 'localization/voxel_grid_robin_w.param.yaml'),
+        ndt_random_downsample_param_file=str(CFG / 'localization/random_downsample_robin_w.param.yaml'),
+        pointcloud_map_filter_param_path=str(CFG / 'pointcloud_map_filter_indoor.param.yaml'),
+        rviz=str(bool(os.environ.get('DISPLAY')) and not args.no_rviz).lower(), rviz_respawn='false',
+    )
+    if args.map:
+        track = yaml.safe_load((args.map / 'track.yaml').read_text())
+        opts['lanelet2_map_loader_param_path'] = str(write_map_loader_params(
+            CONFIG / 'map/lanelet2_map_loader.param.yaml', params, track['center_line_resolution_m']))
+    return opts
+
+
+def description(args, opts):
+    from ament_index_python.packages import get_package_share_directory
+    from launch import LaunchDescription
+    from launch.actions import ExecuteProcess, GroupAction, IncludeLaunchDescription, Shutdown
+    from launch.launch_description_sources import AnyLaunchDescriptionSource
+    from launch_ros.actions import Node, SetRemap
+
+    def include(pkg, name, options):
+        path = Path(get_package_share_directory(pkg)) / 'launch' / name
+        return IncludeLaunchDescription(AnyLaunchDescriptionSource(str(path)), launch_arguments=options.items())
+
+    # Start only the robot description from the vehicle launch. The live wheel
+    # reader is the only vehicle interface executable this test needs.
+    vehicle = dict(vehicle_id='car_c', vehicle_model='autosdv_vehicle', sensor_model='autosdv_sensor_kit',
+                   use_sim_time=opts['use_sim_time'], launch_vehicle_interface='false',
+                   config_dir=get_package_share_directory('individual_params')+'/config/car_c/autosdv_sensor_kit')
+    actions = [GroupAction(actions=[include('tier4_vehicle_launch', 'vehicle.launch.xml', vehicle)])]
+    if not args.replay:
+        actions.append(Node(package='autosdv_vehicle_interface', executable='velocity_report',
+                            namespace='autosdv', name='velocity_report_node',
+                            parameters=[get_package_share_directory('autosdv_vehicle_interface')+
+                                        '/params/velocity_report.yaml', {'hardware': 'real'}],
+                            remappings=[('~/output/velocity_status', '/vehicle/status/velocity_status')]))
+    if args.pcd:
+        # A new SLAM origin can differ from the lanelet frame. Load no vector map.
+        actions.append(Node(package='autoware_map_loader', executable='autoware_pointcloud_map_loader',
+                            namespace='map', name='pointcloud_map_loader',
+                            parameters=[{'pcd_paths_or_directory': [str(args.pcd)],
+                                         'pcd_metadata_path': str(args.pcd.with_name('pointcloud_map_metadata.yaml')),
+                                         'enable_whole_load': True, 'enable_partial_load': True,
+                                         'enable_selected_load': False, 'enable_downsampled_whole_load': False,
+                                         'leaf_size': 3., 'use_sim_time': args.replay}],
+                            remappings=[('output/pointcloud_map', '/map/pointcloud_map'),
+                                        ('service/get_partial_pcd_map', '/map/get_partial_pointcloud_map'),
+                                        ('service/get_differential_pcd_map', '/map/get_differential_pointcloud_map')]))
+
+    # ROS launch puts these exact input-name rules before the stock node
+    # remappings. The matcher and initializer share a test-only trigger.
+    actions.append(GroupAction(actions=[
+        SetRemap(src='/localization/pose_twist_fusion_filter/in_pose_with_covariance', dst=CORRECTION),
+        SetRemap(src='/localization/pose_estimator/trigger_node_srv', dst=TRIGGER),
+        SetRemap(src='/localization/util/ndt_trigger_node', dst=TRIGGER),
+        include('autosdv_launch', 'autosdv.launch.yaml', opts),
+    ]))
+
+    def monitor_exit(event, context):
+        if not context.is_shutdown:
+            return [Shutdown(reason=f'NDT test monitor exited with code {event.returncode}')]
+
+    actions.append(ExecuteProcess(
+        cmd=[sys.executable, str(Path(__file__).with_name('ndt_window.py')), args.mode, str(args.after),
+             opts['use_sim_time']], output='screen', on_exit=monitor_exit))
+    return LaunchDescription(actions)
+
+
+def main():
+    args = arguments()
+    from launch import LaunchService
+    os.chdir(ROOT)
+    with tempfile.TemporaryDirectory(prefix='track1-ndt-') as folder:
+        opts = stack_options(args, Path(folder))
+        print(f"Manual RC only | car_c | {args.map or args.pcd} | {opts['pose_source']} | "
+              f"{args.mode} after {args.after:g} s | no actuator", flush=True)
+        service = LaunchService(argv=[])
+        service.include_launch_description(description(args, opts))
+        return service.run()
+
+
+if __name__ == '__main__':
+    sys.exit(main())

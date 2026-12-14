@@ -3,6 +3,7 @@
   depth: 10
   reliability: reliable
   durability: transient_local
+/track1/ndt_test/status: *latched
 /map/vector_map: *latched
 /map/pointcloud_map: *latched
 /planning/mission_planning/route: *latched
