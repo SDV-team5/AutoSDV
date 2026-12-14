@@ -118,6 +118,46 @@ Review the [elevator comparison and remaining limits](track1/FIELD_REPORT.md#ele
 before selecting a map. Measure the entrance, check the chassis and localize
 manually before considering an autonomous test.
 
+### Live log
+
+Start this read-only monitor in another sourced terminal from the AutoSDV
+root. It works with no route and can run alongside `lab3/record_track1.sh`.
+There is no rebuild for the monitor. Ctrl+C closes its files.
+
+```sh
+source install/setup.bash
+lab3/track1.sh live-log
+```
+
+The monitor prints the destination under `lab3/bags/live_*` and samples at
+2 Hz. Use `--hz 5` for finer sampling, `--quiet` for file output only or
+`--out /tmp/my-new-run` for a new directory. Add `--replay` when using a ROS
+simulation or bag publishing `/clock`. Keep the bag recorder running if
+you need the original message streams.
+
+- `samples.csv` records ROS time, mode and route, position, heading, wheel
+  speed, steering report, NDT input count, iteration count, likelihood
+  and the time-aligned NDT/EKF gap. Rates are messages received in the last
+  second of ROS time. A dash or blank means the sample is unavailable.
+  API states can be latched. Check message ages when investigating a stop.
+- The plan section shows the validated trajectory when available, or
+  `scenario` for recordings with only the earlier planning output.
+  Lateral error is positive on the left. The first zero-speed sample
+  ahead can be the end of a plan. Check the stop and obstacle factors
+  before attributing it to a collision risk. RSS is an AEB debug distance.
+  The steering report is derived from commands on this car.
+- `events.jsonl` records MRM, hazard, diagnostic and planning-factor changes
+  between samples. For a minimal risk maneuver (MRM), inspect the request
+  sender, single-point faults and diagnostic errors around the first
+  `MRM_OPERATING` event. These are concurrent signals. They cannot always
+  identify the initiating fault. The original bags lack those fault topics.
+- The MPC line reports the published prediction's point count, XY arc length
+  and time span. Compare the follower's command with the command gate's
+  output. To inspect a turn in RViz, overlay the Autoware Trajectory displays
+  for `/planning/trajectory` and
+  `/control/trajectory_follower/lateral/predicted_trajectory` in the map frame.
+  See the [controller preview measurements](track1/FIELD_REPORT.md#mpc-preview).
+
 ### Manual checks
 
 Keep v2.1 fixed for the localization baseline. Use a clear supervised test

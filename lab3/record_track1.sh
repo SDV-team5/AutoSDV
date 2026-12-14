@@ -15,6 +15,7 @@ mapfile -t topics < "$root/src/lab/autosdv_lab3/config/record/run_topics.txt"
 extra=(
     /rosout /diagnostics /diagnostics_graph/struct /diagnostics_graph/status
     /parameter_events /system/operation_mode/availability
+    /system/fail_safe/mrm_state /system/emergency/hazard_status /api/fail_safe/mrm_request/list
     /map/vector_map /goal_pose /planning/mission_planning/goal
     /localization/pose_estimator/exe_time_ms
     /localization/pose_estimator/initial_pose_with_covariance
@@ -27,9 +28,10 @@ extra=(
     /planning/scenario_planning/lane_driving/motion_planning/{path_smoother/path,path_optimizer/trajectory}
     /planning/scenario_planning/{lane_driving/trajectory,current_max_velocity}
     /planning/scenario_planning/status/stop_reasons /planning/trajectory
-    /planning/planning_factors/{stop_line,obstacle_stop,obstacle_slow_down,goal_planner}
+    /planning/planning_factors/{stop_line,obstacle_stop,obstacle_slow_down,obstacle_cruise,goal_planner}
     /planning/planning_validator/validation_status /control/control_validator/validation_status
-    /control/trajectory_follower/control_cmd /control/command/emergency_cmd
+    /control/trajectory_follower/control_cmd /control/command/emergency_cmd /system/emergency/control_cmd
+    /control/trajectory_follower/lateral/{predicted_trajectory,diagnostic}
     /control/autonomous_emergency_braking/debug/rss_distance
     /vehicle/status/{control_mode,gear_status}
     /autosdv/actuator_node/debug/{mode,esc_state,pwm_values,control_values,pid_values}

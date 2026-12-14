@@ -464,3 +464,43 @@ some points near (−21.80, −6.04) are more than a metre high. A projected
 overlap cannot establish physical contact. Verify that feature and the
 lower returns near (−22.79, −7.33) on site with the real chassis and sensor
 mounts. Hold off on autonomous running.
+
+## MPC preview
+
+The lateral controller predicts the car's motion along a reference. Its
+prediction window differs from the behavior planner's 7 m forward path.
+The RC configuration uses a 0.319 m wheelbase, 0.10 m trajectory resampling,
+50 prediction points and a nominal 0.10 s interval. The controller updates
+every 0.03 s. The [MPC implementation](https://github.com/autowarefoundation/autoware_universe/blob/main/control/autoware_mpc_lateral_controller/src/mpc.cpp)
+can lengthen the prediction interval to cover a minimum distance. The
+installed controller's output is the best way to check the effective window.
+
+I ran the installed Autoware 1.5.0 trajectory follower on isolated ROS
+domains with fixed odometry, constant target speeds and repeated references.
+I used a straight and a sampled section of the revised 2435–2489 entry,
+holding the follow-line weights and delay model fixed. Each cell gives the
+median XY arc length of the published predictions over the final 1.5 s
+of a 3.5 s case, about 50 messages. The 5 m row isolates the minimum from
+the other differences between standard and follow-line profiles.
+
+| Points and minimum | Straight at 0.35 m/s | Turn at 0.35 m/s | Turn at 0.50 m/s |
+|---|---:|---:|---:|
+| 50, 5 m | 4.92 m | 4.82 m | 4.78 m |
+| 50, 2 m | 1.92 m | 1.88 m | 2.40 m |
+| 50, 1 m | 1.72 m | 1.68 m | 2.40 m |
+| 35, 2 m | 1.92 m | 1.86 m | 1.83 m |
+| 35, 1.5 m | 1.42 m | 1.37 m | 1.65 m |
+
+The 50-point, 2 m profile spanned 5.36 s at 0.35 m/s on the turn.
+The 50-point, 5 m case spanned 13.76 s. These are controller output
+measurements. Fixed odometry cannot establish tracking quality. The solver
+also reported polishing warnings while meeting its requested tolerance.
+Full-stack comparison runs suffered trajectory and transform timeouts,
+including an instance of 0.25 m/s from the follower and zero from the
+gate. No new tuning was promoted from this experiment.
+
+Use the existing 50-point, 2 m follow-line profile as the first simulator
+comparison. Check steering oscillation, actual wheel delay, lateral error
+and the whole footprint before considering a shorter horizon. Preserve
+the physical limits and verify the real servo before changing the 0.24 s
+input delay or 0.27 s model time constant.
