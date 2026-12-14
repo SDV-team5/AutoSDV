@@ -17,7 +17,7 @@ from autosdv_waypoint_lab.tracker_api import VehicleGeometry
 from bench import MissionTracker, assess, clearance, footprint
 from course import END, PARK_BOX, TURN_BOX, bench_path, write_map
 from follow_line import checked_curvatures, prepare_map
-from marked_bench import outside_road, reference_centerline, road_chain, sampled_centerline
+from marked_bench import outside_road, reference_centerline, road_chain, sampled_centerline, turn_offsets
 from watch_localization import Watch
 import ros_sim
 from ros_sim import planner_crash, planner_stack, settled_at_start
@@ -69,7 +69,7 @@ def test_live_launcher_uses_marked_geometry_and_lab3_car_settings(tmp_path):
     for name in ('lanelet2_map.osm', 'pointcloud_map.pcd', 'map_projector_info.yaml', 'track.yaml'):
         (alternate / name).symlink_to(course / name)
     assert arguments('launch.sh', '--map', 'alternate')['map_path'] == str(alternate)
-    for version in ('v2.1', 'v2.1-trial', 'v2.2'):
+    for version in ('v2.1', 'v2.1-trial', 'v2.2', 'v3.0'):
         selected = arguments('launch.sh', '--map', version)
         assert Path(selected['map_path']) == course.parent / ('track1-' + version)
         assert selected['vehicle_id'] == 'car_c'
@@ -125,7 +125,7 @@ def test_live_launcher_uses_marked_geometry_and_lab3_car_settings(tmp_path):
         arguments('launch.sh', '--map', 'draft', '--follow-line')
 
 
-@pytest.mark.parametrize('version', ['v2.1', 'v2.1-trial', 'v2.2'])
+@pytest.mark.parametrize('version', ['v2.1', 'v2.1-trial', 'v2.2', 'v3.0'])
 def test_follow_line_changes_only_tight_lane_speed_limits(version, tmp_path):
     source = ros_sim.map_directory(version)
     original = (source / 'lanelet2_map.osm').read_bytes()
@@ -194,12 +194,16 @@ def test_watch_distinguishes_backward_motion_from_unsigned_speed():
     assert not watch.direction_conflict()
 
 
-def test_compare_elevator_respects_prepared_bend_speeds(tmp_path):
+@pytest.mark.parametrize('version', ['v2.1-trial', 'v3.0'])
+def test_compare_elevator_respects_prepared_bend_speeds(tmp_path, version):
     from compare_turns import section
-    source = ros_sim.map_directory('v2.1-trial')
+    source = ros_sim.map_directory(version)
     track = prepare_map(source, tmp_path / 'map')
     pts, limits, start = section(track, True)
-    assert pts[:, 1].min() < -10. and pts[-1, 1] > -3. and start[2] < -1.
+    info = yaml.safe_load((track / 'track.yaml').read_text())
+    _, along = turn_offsets(info, *pts.T)
+    assert along.min() < -1. and along[-1] > 6. and start[2] < -1.
+    assert 6.18 < along[0] < 6.3
     assert min(limits) == pytest.approx(.35)
     assert max(limits) > .35
 
@@ -277,15 +281,23 @@ def marked_track():
     return yaml.safe_load((ros_sim.ROOT / 'lab3/maps/track1-marked-draft/track.yaml').read_text())
 
 
-def test_marked_parking_targets_fit_assigned_lanelets(marked_track):
-    lanes = read_lanelets(ros_sim.ROOT / 'lab3/maps/track1-marked-draft/lanelet2_map.osm')
+@pytest.mark.parametrize('version', ['draft', 'v3.0'])
+def test_marked_parking_targets_fit_assigned_lanelets(version):
+    folder = ros_sim.map_directory(version)
+    lanes = read_lanelets(folder / 'lanelet2_map.osm')
+    marked_track = yaml.safe_load((folder / 'track.yaml').read_text())
+    angle = marked_track.get('course_yaw_rad', 0.)
+    c, s = math.cos(angle), math.sin(angle)
     bays = marked_track['parking_boxes_xmin_xmax_ymin_ymax']
     for lane_id, pose, bay in zip((2113, 2157), marked_track['parking_poses'], bays, strict=True):
         lane = lanes[lane_id]
         xmin, xmax, ymin, ymax = bay
-        assert all(point_in_polygon(x, y, lane.polygon) for x in (xmin, xmax) for y in (ymin, ymax))
+        centre = np.array([(xmin+xmax)/2, (ymin+ymax)/2])
+        corners = np.array([[x, y] for x in (xmin, xmax) for y in (ymin, ymax)])
+        corners = (corners - centre) @ [[c, s], [-s, c]] + centre
+        assert all(point_in_polygon(x, y, lane.polygon) for x, y in corners)
         body = footprint(**pose)
-        assert clearance(body, bay) > 0
+        assert clearance(body, bay, angle) > 0
         center = reference_centerline(lane, marked_track['center_line_resolution_m'])
         goal = np.array([[pose['x'], pose['y']]])
         assert np.linalg.norm(nearest_on_polyline(goal, center) - goal) < .01
@@ -293,6 +305,37 @@ def test_marked_parking_targets_fit_assigned_lanelets(marked_track):
         direction = center[i+1] - center[i-1]
         heading = [math.cos(pose['yaw']), math.sin(pose['yaw'])]
         assert np.dot(heading, direction) / np.linalg.norm(direction) > .99
+
+
+def test_v3_preserves_trial_topology_and_follows_the_scan_floor():
+    from scipy.spatial import cKDTree
+    from autosdv_lab3.pointcloud_io import read_pcd
+
+    def topology(folder):
+        root = ET.parse(folder / 'lanelet2_map.osm').getroot()
+        for node in root.findall('node'):
+            for tag in node.findall('tag'):
+                if tag.get('k') in ('local_x', 'local_y', 'ele'):
+                    tag.set('v', '')
+        return ET.tostring(root)
+
+    folder = ros_sim.map_directory('v3.0')
+    trial = ros_sim.map_directory('v2.1-trial')
+    assert topology(folder) == topology(trial)
+    for version in (trial, folder):
+        info = yaml.safe_load((version / 'track.yaml').read_text())
+        marks = info['segment4_marks_xy']
+        legs = np.diff([marks[k] for k in ('start', 'bump_centre', 'end')], axis=0)
+        np.testing.assert_allclose(np.linalg.norm(legs, axis=1), info['speed_subsegment_lengths_in_brief_m'])
+        np.testing.assert_allclose(np.arctan2(legs[:, 1], legs[:, 0]), info.get('course_yaw_rad', 0.), atol=1e-7)
+    cloud = read_pcd(str(folder / 'pointcloud_map.pcd')).points
+    tree = cKDTree(cloud[:, :2])
+    line = np.vstack([lane.mapped_centerline for lane in road_chain(folder)])
+    # Ignore overhead returns and the lower floor visible at the last corner.
+    for x, y, z in line[::5]:
+        nearby = cloud[tree.query_ball_point([x, y], .25), 2]
+        ground = nearby[np.abs(nearby - z) < .15]
+        assert len(ground) >= 5 and abs(np.median(ground) - z) < .05
 
 
 def test_field_check_distinguishes_a_bay_stop_from_cutting_the_corner(marked_track):
@@ -304,7 +347,7 @@ def test_field_check_distinguishes_a_bay_stop_from_cutting_the_corner(marked_tra
     assert outside_road([inside, missed_bay, cut], folder).tolist() == [False, False, True]
 
 
-@pytest.mark.parametrize('version', ['draft', 'v2.1', 'v2.1-trial', 'v2.2'])
+@pytest.mark.parametrize('version', ['draft', 'v2.1', 'v2.1-trial', 'v2.2', 'v3.0'])
 def test_parking_lanelets_have_native_stop_signs(version):
     root = ET.parse(ros_sim.map_directory(version) / 'lanelet2_map.osm')
     ids = [e.get('id') for e in root.getroot() if 'id' in e.attrib]
@@ -387,7 +430,7 @@ printf "%s\\n" "$@"
     assert yaml.safe_load((tmp_path / 'ndt_voxel_grid_param_file.yaml').read_text()) == grid
 
 
-@pytest.mark.parametrize('version', ['draft', 'v2.1', 'v2.1-trial', 'v2.2'])
+@pytest.mark.parametrize('version', ['draft', 'v2.1', 'v2.1-trial', 'v2.2', 'v3.0'])
 def test_marked_reference_fits_lanelets_and_field_steering_limits(version):
     # Use the published centerline ways and the car's body dimensions. A direct
     # chord across successive bays or the elevator entrance must fail this check.
@@ -398,7 +441,7 @@ def test_marked_reference_fits_lanelets_and_field_steering_limits(version):
         order += (2177, 2170, 2222, 2215, 4025, 2248, 2331, 2345, 2338, 2306,
                   2255, 2355, 2352, 2368, 2365, 2371, 2087, 2090, 2093)
     else:
-        order += (2427, 2424, 2438) if version.startswith('v2.1') else (2579, 2529, 2543)
+        order += (2427, 2424, 2438) if version != 'v2.2' else (2579, 2529, 2543)
         order += (2435, 2489, 2498, 2462, 2476, 2469, 2521, 2512, 2255, 2355, 2352,
                   2368, 2365, 2396, 2385, 2410, 2417)
     assert set(order) == lanes.keys()

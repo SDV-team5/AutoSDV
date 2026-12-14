@@ -93,7 +93,8 @@ class MarkedTracker(PathTracker):
             gap = dx * math.cos(pose['yaw']) + dy * math.sin(pose['yaw'])
             cmd.speed = min(cmd.speed, max(0., gap))
             box = self.track['parking_boxes_xmin_xmax_ymin_ymax'][self.bay]
-            parked = (clearance(footprint(state.x, state.y, state.yaw), box) >= 0
+            parked = (clearance(footprint(state.x, state.y, state.yaw), box,
+                                self.track.get('course_yaw_rad', 0.)) >= 0
                       and abs(gap) < .20 and state.speed < STOPPED)
             self.dwell = self.dwell + dt if parked else 0.
             if self.dwell >= self.track['parking_dwell_s']:
@@ -115,7 +116,16 @@ def turn_wall_margin(folder, poses):
     """Minimum planar distance from a sampled vehicle body to observed wall returns."""
     from scipy.spatial import cKDTree
     cloud = read_pcd(str(folder / 'pointcloud_map.pcd')).points
-    walls = cloud[(cloud[:, 2] >= .55) & (cloud[:, 2] <= 1.6), :2]
+    track = yaml.safe_load((folder / 'track.yaml').read_text())
+    height = cloud[:, 2]
+    low, high = .55, 1.6
+    if 'wall_height_above_road_m' in track:
+        # A fixed map-Z slice misses the walls where the scan slopes away.
+        low, high = track['wall_height_above_road_m']
+        line = np.vstack([lane.mapped_centerline for lane in road_chain(folder)])
+        indices = cKDTree(line[:, :2]).query(cloud[:, :2])[1]
+        height = height - line[indices, 2]
+    walls = cloud[(height >= low) & (height <= high), :2]
     if not len(walls) or not len(poses):
         return None
     tree = cKDTree(walls)
@@ -159,33 +169,45 @@ def outside_lanes(bodies, lanes):
     return (~inside).reshape(len(bodies), -1).any(axis=1)
 
 
+def turn_offsets(track, x, y):
+    """Metres from the elevator loop centre across and along the corridor."""
+    cx, cy = track['turn_area_centre_xy']
+    heading = track.get('course_yaw_rad', 0.)
+    c, s = math.cos(heading), math.sin(heading)
+    return c*(x-cx) + s*(y-cy), -s*(x-cx) + c*(y-cy)
+
+
 def assess_marked(rows, track, folder, field=False):
     data = np.asarray(rows, dtype=float)
     if data.ndim != 2 or data.shape[1] != 6 or len(data) < 2 or not np.isfinite(data).all():
         raise ValueError('expected at least two finite odometry samples')
     t, x, y, yaw, v, present = data.T
     bodies = [footprint(*row) for row in data[:, 1:4]]
-    dwell = [longest_hold(t, (abs(v) < STOPPED) & [clearance(body, box) >= 0 for body in bodies])
+    heading = track.get('course_yaw_rad', 0.)
+    dwell = [longest_hold(t, (abs(v) < STOPPED) & [clearance(body, box, heading) >= 0 for body in bodies])
              for box in track['parking_boxes_xmin_xmax_ymin_ymax']]
+    c, s = math.cos(heading), math.sin(heading)
     marks = track['segment4_marks_xy']
     sx, sy = marks['start']
     bx, by = marks['bump_centre']
-    straight = (np.abs(y-sy) < .3) & (np.cos(yaw) > .95) & (x >= sx)
-    bump = straight & (np.abs(x-bx) <= .25)
-    slow = np.flatnonzero(straight & (x <= bx))
+    along = c*(x-sx) + s*(y-sy)
+    lateral = -s*(x-sx) + c*(y-sy)
+    bump_at = c*(bx-sx) + s*(by-sy)
+    straight = (np.abs(lateral) < .3) & (np.cos(yaw-heading) > .95) & (along >= 0.)
+    bump = straight & (np.abs(along-bump_at) <= .25)
+    slow = np.flatnonzero(straight & (along <= bump_at))
     average = None
     if len(slow) > 1:
         a, b = slow[[0, -1]]
-        average = (x[b]-x[a]) / (t[b]-t[a])
-    fast_s = longest_hold(t, straight & (x > bx+.25) & (v >= 2.95) & (v <= 3.01))
-    cx, cy = track['turn_area_centre_xy']
-    gate = cy + track['nominal_turn_area_width_m'] / 2
-    inside = np.flatnonzero(y <= gate)
+        average = (along[b]-along[a]) / (t[b]-t[a])
+    fast_s = longest_hold(t, straight & (along > bump_at+.25) & (v >= 2.95) & (v <= 3.01))
+    dx, dy = turn_offsets(track, x, y)
+    inside = np.flatnonzero(dy <= track['nominal_turn_area_width_m'] / 2)
     crossed = (len(inside) > 1 and inside[0] > 0 and inside[-1] < len(y)-1
                and np.all(np.diff(inside) == 1)
-               and abs(x[inside[0]]-cx) < 2 and abs(x[inside[-1]]-cx) < 2
-               and np.sin(yaw[inside[0]]) < -.8 and np.sin(yaw[inside[-1]]) > .8)
-    margin = turn_wall_margin(folder, data[y < -.85, 1:4])
+               and abs(dx[inside[0]]) < 2 and abs(dx[inside[-1]]) < 2
+               and np.sin(yaw[inside[0]]-heading) < -.8 and np.sin(yaw[inside[-1]]-heading) > .8)
+    margin = turn_wall_margin(folder, data[dy < 8.15, 1:4])
     ox, oy = track['temporary_obstacle_xy']
     gaps = np.array([oy - BOX_SIZE/2 - max(py for _, py in body) for body in bodies])
     approach = (abs(x-ox) < .65) & (y > 1.) & (present > 0)

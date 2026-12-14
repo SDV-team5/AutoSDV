@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 usage() {
-    echo "Usage: $0 [--map draft|v2.1|v2.1-trial|v2.2|MAP_DIR] [--follow-line]" >&2
+    echo "Usage: $0 [--map draft|v2.1|v2.1-trial|v2.2|v3.0|MAP_DIR] [--follow-line]" >&2
     exit 2
 }
 selection=

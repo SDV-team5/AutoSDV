@@ -1,11 +1,80 @@
 # Track 1 field investigation
 
-**Keep the current point cloud for testing. Hold off on an autonomous lap.**
+**Check the new v3.0 map under manual control before an autonomous lap.**
 The team reports that both Stage 1 stops and the Stage 3 obstacle stop
 worked on `09c288b`. The first turn and the U-turn near 2476 still failed.
 The site report describes a possible wrong-turn localization match. The
-available bags predate that trial. The two recordings contain no
+two diagnostic lap bags predate that trial. The two recordings contain no
 independent ground truth. Times below are seconds from the start of each bag.
+
+## v3.0 map alignment
+
+The [v3.0 folder](../maps/track1-v3.0) pairs the December 14 PCD with the
+v2.1-trial lanelets. The new scan stays in its native Local frame. Autoware's
+cloud loader published all 311,459 XYZI points. The OSM retains all 739 node
+IDs, the 25-lanelet chain, the authored centerlines, both stop signs, their
+stop lines and all speed limits. Only node coordinates and elevations changed.
+Use the [new poses](../maps/track1-v3.0/track.yaml) for this map.
+
+![Two parking bays, corridor entry, elevator loop and floor profile on the December 14 scan](figures/v3-alignment.png)
+
+### Coordinate transfer
+
+Point-to-plane registration of the two scans estimated −2.75° yaw. Local
+wall fits differed along the course, particularly where the older scan has
+two outlines at the elevator. I used one planar rotation for the entire route
+and small translations blended along the corridors. For original trial
+coordinates in metres, let `S(t) = u²(3 − 2u)` with `u` clamped from `t` to
+the interval [0, 1]. The transfer is
+
+```text
+(X, Y) = R(−2.75°) (x, y) + (−0.491, −0.517)
+       + (0.012, 0)       S((−y − 1.3) / 5.3)
+       + (0.048, −0.079)  S((y − 2.5) / 21.5)
+```
+
+The parking area and each tight turn keep their shape. A separate 30 cm
+southward shift of the loop reduced the modeled clearance at the entrance,
+so v3.0 keeps the trial's longitudinal placement. Parking rectangles rotate
+about their centers. The two poses, obstacle, turn center and finish marks
+use the same coordinate transfer as the OSM.
+
+I estimated ground height at every transferred node from a 1.15 m neighborhood
+of the new scan, correcting for slope and downweighting outliers. The resulting
+centerline spans −1.98 to +0.21 m in map Z. A second comparison to nearby
+floor returns within 25 cm gave a median absolute height difference of 2 mm
+and a 95th percentile of 8.5 mm across 614 samples. Both measurements use the
+same scan. The physical grade and live NDT accuracy still need independent checks.
+
+### Offline results
+
+Autoware's Lanelet2 loader and mission planner accepted 27/27 through goals,
+27/27 goals in 2113 and 27/27 in 2157 with each of the original and
+`--follow-line` speed profiles. I varied goal X and Y by 0 or ±5 cm and
+heading by 0 or ±5° from a fixed simulated start. Every through route followed
+all 25 lanelets in order, including 2476. With start and goal Z set to zero,
+each profile also accepted all 135 requests targeting 2435, 2512, 2255, 2352
+and the finish. Every route ended on the intended lanelet.
+
+The local ROS planner crashed on
+component unload or shutdown after returning the results. The same teardown
+failure reproduced on the unmodified v2.1-trial map.
+
+| Bicycle test at a 0.50 m/s cap | Completed | Footprint outside | Smallest projected gap |
+|---|---:|---:|---:|
+| Corridor entry, original limits | 33/33 | 0 | 31.4 cm |
+| Corridor entry, follow-line | 33/33 | 0 | 31.4 cm |
+| Elevator, original limits | 33/33 | 0 | 28.0 cm |
+| Elevator, follow-line | 33/33 | 0 | 28.0 cm |
+
+The [turn comparison](compare_turns.py) varies steering lag and pose noise.
+The gaps measure projected returns 0.55–1.60 m above the nearest local
+centerline. Lower objects and unobserved surfaces can reduce actual clearance.
+The nominal full-lap bicycle model held both stops for 3.03 s each, waited
+for the scripted obstacle and stopped 6 cm from the goal. It failed the
+3 m/s hold criterion, as did v2.1-trial. The inherited 8 km/h limit allows
+2.22 m/s on the finish straight. The live field cap remains 0.50 m/s.
+These tests do not establish real steering, localization or stopping performance.
 
 ## Versions and evidence
 

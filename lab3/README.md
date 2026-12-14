@@ -76,13 +76,30 @@ Use the same map name in the simulator, replay or live launcher. Omitting
 | `v2.1` | `lab3/maps/track1-v2.1` | 2427 → 2424 → 2438 | `./launch.sh --map v2.1` |
 | `v2.1-trial` | `lab3/maps/track1-v2.1-trial` | Same diagonal, revised elevator loop | Offline trial below |
 | `v2.2` | `lab3/maps/track1-v2.2` | 2579 → 2529 → 2543 | `./launch.sh --map v2.2` |
+| `v3.0` | `lab3/maps/track1-v3.0` | v2.1-trial on the December 14 point cloud | `./launch.sh --map v3.0` |
 
 For example, run `lab3/track1.sh ros-sim --field --map v2.1 --out tmp/track1`
-or `lab3/replay.sh --track1 --map v2.2`. The proposals use a different
+or `lab3/replay.sh --track1 --map v2.2`. The v2 proposals use a different
 elevator direction and an inset test goal at (6.00, 25.35), yaw 0.006 rad.
 Their original road ends near x = 6.82 m, leaving too little room for the
 vehicle front at the draft goal. See the [clearance comparison](track1/FIELD_REPORT.md).
 The proposals are for testing. None is cleared for autonomous use.
+
+### December 14 map
+
+Select `v3.0` to keep the v2.1-trial path, both stop signs and the elevator
+turn on the new scan. Use the [alignment overlay](track1/figures/v3-alignment.png)
+and [field report](track1/FIELD_REPORT.md#v30-map-alignment) to check both turns.
+The scan has its own Local frame. In RViz, use the new start near
+**(2.021, −0.317)** facing **177.25°** and the through goal near
+**(6.766, 24.437)** facing **−2.41°**. Discard saved poses from the v2 frame.
+
+For a manual localization check with continuous NDT fusion, run
+`lab3/track1.sh ndt-test --map v3.0 --mode baseline` from a sourced workspace.
+This command leaves planning, control and the vehicle interface off. Check
+that the live scan follows both walls consistently before testing the planner.
+The four map files can be used directly. No extra build or submodule step is
+needed in an already built checkout of `6a3bfb3`.
 
 ### Follow the authored path
 
@@ -92,7 +109,7 @@ Compare against the same command without `--follow-line` and against `--map v2.1
 The optional mode is also recognized by `launch.sh`. It does not engage the car.
 The default launch stays on the draft with its existing settings.
 
-The mode accepts the two v2 proposals and the elevator trial. It requires a
+The mode accepts the v2 proposals, the elevator trial and v3.0. It requires a
 single continuous chain of explicit centerlines, which the draft lacks on its last
 straight. It checks the modeled steering angle and samples the vehicle footprint
 against the local road. It writes a private copy of the map with lower limits

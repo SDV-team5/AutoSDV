@@ -95,12 +95,12 @@ def settled_at_start(rows, start):
     return False
 
 
-def stalled_outside_bay(rows, departed_at, bay):
+def stalled_outside_bay(rows, departed_at, bay, bay_yaw=0.):
     """Distinguish a stranded parking approach from a valid dwell or slow creep."""
     if not rows:
         return False
     end, x, y, yaw, speed, _ = rows[-1]
-    if end - departed_at < 10. or speed >= STOPPED or clearance(footprint(x, y, yaw), bay) >= 0.:
+    if end - departed_at < 10. or speed >= STOPPED or clearance(footprint(x, y, yaw), bay, bay_yaw) >= 0.:
         return False
     previous = end
     for t, px, py, _, v, _ in reversed(rows):
@@ -166,6 +166,7 @@ def drive(node, stack, rows, command_trace, planner_log, marked=None, plan_trace
     def as_pose(p):
         return p['x'], p['y'], p['yaw']
 
+    bay_yaw = (marked or {}).get('course_yaw_rad', 0.)
     if marked:
         start = as_pose(marked['start_pose'])
         bays = [(as_pose(p), box) for p, box in zip(marked['parking_poses'],
@@ -245,7 +246,8 @@ def drive(node, stack, rows, command_trace, planner_log, marked=None, plan_trace
     box.shape.type = Shape.BOUNDING_BOX
     box.shape.dimensions.x = box.shape.dimensions.y = box.shape.dimensions.z = BOX_SIZE
     pose = box.kinematics.initial_pose_with_covariance.pose
-    pose.position.x, pose.position.y, pose.position.z = ox, oy, BOX_SIZE/2
+    pose.position.x, pose.position.y = ox, oy
+    pose.position.z = (marked or {}).get('temporary_obstacle_ground_z', 0.) + BOX_SIZE/2
     pose.orientation.w = 1.
     box.kinematics.predicted_paths = [
         PredictedPath(path=[pose] * 6, time_step=Duration(sec=1), confidence=1.)]
@@ -399,7 +401,7 @@ def drive(node, stack, rows, command_trace, planner_log, marked=None, plan_trace
                 if now - last_update >= 5.:
                     raise RuntimeError(f'{name}: no fresh nonempty {TRAJECTORY} for {now-last_update:.1f} '
                                        f'simulated seconds, last map pose={api.pose()}')
-                if bay is not None and stalled_outside_bay(rows, departed_at, bay):
+                if bay is not None and stalled_outside_bay(rows, departed_at, bay, bay_yaw):
                     distance = math.dist(api.pose()[:2], goal[:2])
                     raise RuntimeError(f'{name}: stopped outside bay for 10 simulated seconds, '
                                        f'{distance:.2f} m from goal, last map pose={api.pose()}')
@@ -422,7 +424,7 @@ def drive(node, stack, rows, command_trace, planner_log, marked=None, plan_trace
                     return False
                 end = rows[-1][0]
                 for t, x, y, yaw, speed, _ in reversed(rows):
-                    if speed >= STOPPED or clearance(footprint(x, y, yaw), bay) < 0:
+                    if speed >= STOPPED or clearance(footprint(x, y, yaw), bay, bay_yaw) < 0:
                         return False
                     if end - t >= DWELL:
                         return True
@@ -435,7 +437,7 @@ def drive(node, stack, rows, command_trace, planner_log, marked=None, plan_trace
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument('--out', type=Path, required=True, help='parent directory for a new run')
-    ap.add_argument('--map', type=map_directory, help='draft, v2.1, v2.1-trial, v2.2 or an MTK map directory')
+    ap.add_argument('--map', type=map_directory, help='draft, v2.1, v2.1-trial, v2.2, v3.0 or an MTK map directory')
     ap.add_argument('--field', action='store_true', help='one through route, mapped stops and 0.50 m/s cap (requires --map)')
     ap.add_argument('--follow-line', action='store_true', help='check the authored line and slow tight bends (requires --field)')
     ap.add_argument('--rviz', action='store_true', help='show the route and simulated vehicle in RViz')

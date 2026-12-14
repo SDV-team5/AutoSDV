@@ -24,8 +24,13 @@ def footprint(x, y, yaw):
             for dx in (-REAR, FRONT) for dy in (-HALF_WIDTH, HALF_WIDTH)]
 
 
-def clearance(points, box):
+def clearance(points, box, yaw=0.):
+    """Signed margin inside a rectangle rotated about its centre."""
     xmin, xmax, ymin, ymax = box
+    if yaw:
+        cx, cy = (xmin + xmax)/2, (ymin + ymax)/2
+        c, s = math.cos(yaw), math.sin(yaw)
+        points = [(cx + c*(x-cx) + s*(y-cy), cy - s*(x-cx) + c*(y-cy)) for x, y in points]
     return min(min(x-xmin, xmax-x, y-ymin, ymax-y) for x, y in points)
 
 
