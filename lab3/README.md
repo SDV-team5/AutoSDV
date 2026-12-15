@@ -40,6 +40,8 @@ the new frame before using the course coordinates for a field run.
 For the December 15 course, use the [stage permission instructions](#stage-permissions-and-speed-control).
 First check localization under manual control. A spinning or drifting pose at
 standstill rules out an autonomous test even when LiDAR messages are arriving.
+See [selecting a ZED and checking its IMU](#selecting-a-zed-and-checking-its-imu)
+when several cameras are connected.
 
 The computer labelled B is on the C chassis. Both `./launch.sh` and
 `lab3/track1/run.sh` select `car_c`, CUDA NDT and a requested 1.8 km/h
@@ -204,6 +206,67 @@ lab3/track1.sh compare-turns --elevator --map v2.1 --map "$work/original" \
 Review the [elevator comparison and remaining limits](track1/FIELD_REPORT.md#elevator-trial)
 before selecting a map. Measure the entrance, check the chassis and localize
 manually before considering an autonomous test.
+
+### Selecting a ZED and checking its IMU
+
+The `car_c` preset uses the IMU inside the active ZED X Mini. Track 1 uses
+LiDAR-only perception, but the ZED driver can still produce images. Selecting
+a different serial switches the whole camera. It keeps the existing ROS
+topics, chassis profile and calibration files. The driver supplies its own
+camera-to-IMU transform. Car C's camera mount and gyro offsets are separate
+settings marked as copied defaults in the pinned `individual_params`.
+Verify the selected mount with the TA before driving.
+
+1. Stop the other stack. List the connected cameras on the car with
+   [ZED Explorer](https://support.stereolabs.com/articles/8431598864-how-can-i-get-the-serial-number-of-my-camera).
+   Record each S/N and physical mount. Prefer the unit in the calibrated
+   position. Start the [manual test](#timed-ndt-test) with NDT left on.
+
+   ```bash
+   source install/setup.bash
+   /usr/local/zed/tools/ZED_Explorer --all
+   read -rp 'ZED serial number: ' SN
+   lab3/track1.sh ndt-test --map v3.1 --mode baseline --zed-serial "$SN"
+   ```
+
+2. In another sourced terminal enter the same number. The monitor reads
+   the opened device's S/N from the driver's diagnostic hardware ID.
+   A missing or stale ID shows as unverified. A mismatch is a warning
+   only. The monitor never controls the car. Check the driver's
+   `Serial Number ->` startup message if diagnostics are unavailable.
+
+   ```bash
+   read -rp 'Expected ZED serial number: ' SN
+   lab3/track1.sh live-log --zed-serial "$SN" --hz 5
+   ```
+
+3. Keep the vehicle still on level ground for 20 seconds. Compare the
+   three-second mean gyro Z before and after correction, the corrected
+   acceleration vector and the EKF heading. Expect near-zero rotation and
+   approximately +9.8 m/s² on the upward axis. Gravity alone cannot tell
+   you which way a camera faces. Verify the corrected gyro sign under
+   supervised manual control, positive for a left turn and negative for
+   a right turn. The CSV includes instantaneous readings and frame IDs.
+   Stop and investigate if the serial, orientation, data freshness or
+   stationary pose is wrong. Restart the driver between serials.
+   See [the earlier bags](track1/FIELD_REPORT.md#zed-imu-comparison).
+
+After checking calibration and localization, reuse the verified serial
+for a field run or a mapping session. Run only one stack at a time.
+
+```bash
+./launch.sh --map v3.1 --staged --follow-line --zed-serial "$SN"
+# For a separate mapping session
+lab3/mapping.sh --zed-serial "$SN"
+```
+
+The launchers also accept `ZED_SERIAL` in the environment. The explicit
+flag takes precedence. Unset the variable and omit the flag to restore the
+existing driver default. Bag replay ignores the environment and rejects a
+live serial flag. The scripts prepare a private copy of the wrapper settings
+for that launch. No rebuild or submodule change is needed on an existing
+Track 1 installation. The mapping, lap and Track 1 recorders include
+`/diagnostics` to preserve hardware IDs when the driver publishes them.
 
 ### Live log
 

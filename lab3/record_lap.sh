@@ -5,4 +5,4 @@
 # stopped, Ctrl-C here first, then run.sh (stopping the stack first cuts the bag's end).
 # Grade: grade.sh.
 cd "$(git rev-parse --show-toplevel)" && mkdir -p lab3/bags && cd lab3/bags
-ros2 bag record $(cat ../../src/lab/autosdv_lab3/config/record/run_topics.txt)
+ros2 bag record $(cat ../../src/lab/autosdv_lab3/config/record/run_topics.txt) /diagnostics

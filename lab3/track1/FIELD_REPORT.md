@@ -10,6 +10,33 @@ The site report describes a possible wrong-turn localization match. The
 two diagnostic lap bags predate that trial. The two recordings contain no
 independent ground truth. Times below are seconds from the start of each bag.
 
+## ZED IMU comparison
+
+The two December 11 laps have identical `zedxm_left_camera_frame` to
+`zedxm_imu_link` rotations. The December 14 mapping run differs by 0.91°.
+The chassis-to-camera transform is identical in all three. This is
+consistent with a change of camera or factory calibration. The bags lack
+driver diagnostics, so none identifies a physical serial number.
+
+| Recording | Camera-to-IMU quaternion (x, y, z, w) | ZED gyro Z | Corrected gyro Z |
+|---|---|---:|---:|
+| Dec 11 10:35 | −0.00154, +0.00141, +0.00094, +1.00000 | −0.003°/s | +0.087°/s |
+| Dec 11 13:18 | −0.00154, +0.00141, +0.00094, +1.00000 | +0.003°/s | +0.092°/s |
+| Dec 14 10:07 | −0.00113, −0.00327, −0.00543, +0.99998 | +0.006°/s | +0.090°/s |
+
+Rates are means over the first ten seconds shared by both IMU streams
+and wheel feedback, using bag receipt time. Wheel speed read zero in all
+three windows. It cannot exclude someone moving the car by hand. The
+Car C configuration includes a −0.001499 rad/s gyro Z offset. Subtracting
+it adds about +0.086°/s. This is consistent with the observed small bias
+and does not explain a rapid stationary spin. There is no recording of
+that incident here. No offset or mounting transform was changed.
+
+To compare a live camera with the table, use
+`ros2 run tf2_ros tf2_echo zedxm_left_camera_frame zedxm_imu_link`.
+Opposite signs on all four quaternion entries describe the same rotation.
+Confirm identity with the [driver diagnostics](../README.md#selecting-a-zed-and-checking-its-imu).
+
 ## December 15 staged runs
 
 Start with [v3.1](../maps/track1-v3.1) for its larger simulated clearance.

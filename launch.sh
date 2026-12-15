@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 usage() {
-    echo "Usage: $0 [--map draft|v2.1|v2.1-trial|v2.2|v3.0|v3.1|v3.2|MAP_DIR] [--follow-line] [--staged]" >&2
+    echo "Usage: $0 [--map draft|v2.1|v2.1-trial|v2.2|v3.0|v3.1|v3.2|MAP_DIR] [--follow-line] [--staged] [--zed-serial SN]" >&2
     exit 2
 }
 selection=
@@ -16,6 +16,10 @@ while (( $# )); do
         --staged)
             staged=true
             shift ;;
+        --zed-serial)
+            [[ -n ${2:-} ]] || usage
+            export ZED_SERIAL="$2"
+            shift 2 ;;
         --follow-line)
             (( ${#profile[@]} == 0 )) || usage
             profile=(--follow-line)

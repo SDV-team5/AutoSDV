@@ -6,10 +6,12 @@ from datetime import datetime
 import json
 import math
 from pathlib import Path
+import re
 import tempfile
 
 from watch_localization import Watch
 from ndt_window import STATUS, TWIST
+from zed_serial import serial_number
 
 ESTIMATOR = '/localization/pose_estimator/'
 FOLLOWER = '/control/trajectory_follower/'
@@ -20,6 +22,8 @@ DEBUG = 'autoware_internal_debug_msgs/'
 TOPICS = [
     ('ndt_test', STATUS, 'std_msgs/String'),
     ('gyro_odom', TWIST, 'geometry_msgs/TwistWithCovarianceStamped'),
+    ('zed_imu', '/sensing/camera/zedxm/imu/data', 'sensor_msgs/Imu'),
+    ('corrected_imu', '/sensing/imu/imu_data', 'sensor_msgs/Imu'),
     ('mode', '/api/operation_mode/state', ADAPI+'OperationModeState'),
     ('route', '/api/routing/state', ADAPI+'RouteState'),
     ('init', '/api/localization/initialization_state', ADAPI+'LocalizationInitializationState'),
@@ -148,8 +152,10 @@ def validator(msg):
 
 
 class Monitor:
-    def __init__(self, event):
+    def __init__(self, event, expected_zed=None):
         self.event = event
+        self.expected_zed = expected_zed
+        self.imu = {key: deque(maxlen=2048) for key in ('zed_imu', 'corrected_imu')}
         self.loc = Watch()
         self.headings = deque(maxlen=200)
         self.last = {}
@@ -160,7 +166,7 @@ class Monitor:
 
     def advance(self, now):
         if self.now is not None and now < self.now-.01:
-            self.__init__(self.event)
+            self.__init__(self.event, self.expected_zed)
             self.event(dict(time_s=now, event='clock_reset'))
         self.now = now
 
@@ -214,10 +220,28 @@ class Monitor:
             self.recent[key].append(now)
         if key == 'diagnostics':
             for item in msg.status:
+                # The wrapper sets hardware_id from getCameraInformation() after open.
+                # The configured parameter alone only tells us what was requested.
+                match = re.search(r"^Stereolabs .*'zedxm' - S/N: ([1-9][0-9]*)$", getattr(item, 'hardware_id', ''))
+                if match:
+                    serial = int(match[1])
+                    if 'zed_serial' in self.last and self.last['zed_serial'][1] != serial:
+                        for stream, samples in self.imu.items():
+                            samples.clear()
+                            self.last.pop(stream, None)
+                    self.last['zed_serial'] = stamp, serial
+                    self.change('zed_camera', dict(serial=serial, expected=self.expected_zed))
                 if level(item.level) >= 2:
                     self.errors[item.name] = diagnostic(item), stamp
                 else:
                     self.errors.pop(item.name, None)
+        elif key in self.imu:
+            if key in self.last and self.last[key][1].header.frame_id != header.frame_id:
+                self.imu[key].clear()
+            if msg.angular_velocity_covariance[0] != -1 and math.isfinite(msg.angular_velocity.z):
+                self.imu[key].append((stamp, math.degrees(msg.angular_velocity.z)))
+            else:
+                self.imu[key].clear()
         elif key in ('odom', 'ndt'):
             p = msg.pose.pose
             row = stamp, p.position.x, p.position.y
@@ -271,6 +295,23 @@ class Monitor:
                 row[f'{prefix}_{dim}_m'] = getattr(pose.position, dim) if pose else None
             row[prefix+'_yaw_deg'] = math.degrees(yaw(pose)) if pose else None
         row['yaw_rate_dps'] = math.degrees(odom.twist.twist.angular.z) if odom else None
+        serial = self.get('zed_serial', 3.)
+        row['zed_serial'] = serial
+        row['zed_expected'] = self.expected_zed
+        row['zed_match'] = (serial == self.expected_zed if serial and self.expected_zed else None)
+        for key, readings in self.imu.items():
+            imu = self.get(key, .5)
+            values = [z for t, z in readings if -.1 <= now-t <= 3.] if imu else []
+            row[key+'_frame'] = imu.header.frame_id if imu else None
+            row[key+'_age_s'] = self.age(key)
+            row[key+'_samples_3s'] = len(values)
+            row[key+'_mean_z_dps'] = sum(values)/len(values) if values else None
+            row[key+'_z_dps'] = values[-1] if values else None
+        corrected = self.get('corrected_imu', .5)
+        accel = (corrected.linear_acceleration
+                 if corrected and corrected.linear_acceleration_covariance[0] != -1 else None)
+        for axis in 'xyz':
+            row['corrected_accel_'+axis+'_mps2'] = getattr(accel, axis) if accel else None
         row['ndt_ekf_m'] = self.loc.gap() if odom and ndt else None
         row['ndt_minus_ekf_deg'] = yaw_gap(self.loc.ndt[-1], self.headings) if odom and ndt else None
         twist = self.get('gyro_odom', .5)
@@ -332,11 +373,18 @@ def display(row):
 
     evidence = row.get('mrm_evidence') or line(('mrm_requests', 'single_point_faults'))
     other = line(('latent_faults', 'diagnostic_errors'))
+    identity = field('zed_serial')
+    if row.get('zed_expected'):
+        verdict = {True: 'match', False: 'MISMATCH', None: 'unverified'}[row['zed_match']]
+        identity += f" expected={field('zed_expected')} {verdict}"
+    gravity = ' '.join(field('corrected_accel_'+axis+'_mps2') for axis in 'xyz')
     return '\n'.join([
         f"[{row['time_s']:.2f}] {field('mode')} auto available={field('auto_available')} "
         f"route={field('route')} gear={field('gear')} wheel={field('wheel_mps')} m/s "
         f"steer report={field('reported_steer_deg', 1)} deg",
         f"  Pose x y yaw(deg)  EKF {pose('ekf')}  NDT {pose('ndt')}  init={field('init')}",
+        f"  ZED S/N={identity}  gyro Z deg/s (3s mean)  camera={field('zed_imu_mean_z_dps', 3)} "
+        f"corrected={field('corrected_imu_mean_z_dps', 3)}  corrected accel xyz={gravity} m/s²",
         f"  Gyro odom={field('gyro_odom_dps')} deg/s  NDT minus EKF={field('ndt_minus_ekf_deg', 1)} deg  "
         f"{row.get('ndt_test') or ''}",
         f"  NDT {field('ndt_hz')} Hz age={field('ndt_age_s')}s NVTL={field('nvtl')}  {field('localization')}",
@@ -353,7 +401,7 @@ def display(row):
     ])
 
 
-def run(node, folder, hz, quiet):
+def run(node, folder, hz, quiet, expected_zed=None):
     import rclpy
     from rclpy.qos import DurabilityPolicy, QoSProfile, qos_profile_sensor_data
     from rosidl_runtime_py.utilities import get_message
@@ -366,7 +414,7 @@ def run(node, folder, hz, quiet):
         def event(data):
             events.write(json.dumps(data, ensure_ascii=False)+'\n')
 
-        monitor = Monitor(event)
+        monitor = Monitor(event, expected_zed)
         writer = csv.DictWriter(samples, fieldnames=list(monitor.sample(now())))
         writer.writeheader()
 
@@ -399,6 +447,8 @@ def main():
     parser.add_argument('--replay', action='store_true', help='use /clock for ROS simulation or replay')
     parser.add_argument('--hz', type=float, default=2., help='sample rate in Hz, 0.2 to 10, default 2')
     parser.add_argument('--quiet', action='store_true', help='write the files without printing each sample')
+    parser.add_argument('--zed-serial', type=serial_number, metavar='SN',
+                        help='compare the opened ZED in /diagnostics with this serial (read-only)')
     args = parser.parse_args()
     if not .2 <= args.hz <= 10:
         parser.error('--hz must be between 0.2 and 10')
@@ -419,7 +469,7 @@ def main():
     rclpy.init()
     node = rclpy.create_node('track1_live_log', parameter_overrides=[Parameter('use_sim_time', value=args.replay)])
     try:
-        run(node, folder, args.hz, args.quiet)
+        run(node, folder, args.hz, args.quiet, args.zed_serial)
     finally:
         node.destroy_node()
         rclpy.try_shutdown()

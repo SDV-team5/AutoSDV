@@ -11,6 +11,7 @@ import yaml
 from map_dir import map_directory
 from ndt_window import CORRECTION, TRIGGER
 from planning_params import write_map_loader_params
+from zed_serial import select as select_zed, serial_number
 
 ROOT = Path(__file__).resolve().parents[2]
 CFG = ROOT / 'src/lab/autosdv_lab3/config'
@@ -27,9 +28,19 @@ def arguments(argv=None):
     parser.add_argument('--mode', choices=('off', 'shadow', 'baseline'), default='off',
                         help='after warmup, stop NDT (default), observe without fusion, or keep fusion')
     parser.add_argument('--replay', action='store_true', help='sensor bag on /clock, built-in CPU NDT, no drivers')
+    parser.add_argument('--zed-serial', metavar='SN', help='select the live ZED and its IMU (default ZED_SERIAL)')
     parser.add_argument('--cuda', action='store_true', help='use CUDA also during replay (always used live)')
     parser.add_argument('--no-rviz', action='store_true', help='use an external RViz')
     args = parser.parse_args(argv)
+    if args.replay and args.zed_serial is not None:
+        parser.error('--zed-serial selects a live camera and cannot be used with --replay')
+    if not args.replay and args.zed_serial is None:
+        args.zed_serial = os.environ.get('ZED_SERIAL')
+    if args.zed_serial is not None:
+        try:
+            args.zed_serial = serial_number(args.zed_serial)
+        except ValueError as exc:
+            parser.error(str(exc))
     if not (math.isfinite(args.after) and args.after > 0):
         parser.error('--after must be finite and positive')
     if os.environ.get('FIELD_CAR', 'car_c') != 'car_c':
@@ -127,6 +138,8 @@ def main():
     from launch import LaunchService
     os.chdir(ROOT)
     with tempfile.TemporaryDirectory(prefix='track1-ndt-') as folder:
+        if args.zed_serial is not None:
+            select_zed(args.zed_serial, Path(folder) / 'zed')
         opts = stack_options(args, Path(folder))
         print(f"Manual RC only | car_c | {args.map or args.pcd} | {opts['pose_source']} | "
               f"{args.mode} after {args.after:g} s | no actuator", flush=True)
