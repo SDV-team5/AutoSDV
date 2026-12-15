@@ -485,6 +485,16 @@ def test_marked_reference_fits_lanelets_and_field_steering_limits(version):
     assert np.abs(steer).max() <= vehicle.max_steer_angle
     rate_at_field_speed = np.rad2deg(abs(np.diff(steer))) * .5 / ds[1:-1]
     assert rate_at_field_speed.max() < 30.
+    if version in ('v3.1', 'v3.2'):
+        # The entry should unwind and turn left again without steering right.
+        # Include both joins. steer[0] is centered on points[1].
+        seams = np.cumsum([0] + [len(curve) - 1 for curve in curves])
+        first = seams[order.index(2424)] - 1
+        last = seams[order.index(2438) + 1] - 1
+        entry = np.rad2deg(steer[first:last + 1])
+        assert entry.min() >= -1e-4
+        assert entry.max() < 9.
+        assert rate_at_field_speed[first:last].max() < 2.5
 
     # Test complete body edges against contiguous lanelets at every sampled pose.
     centers = [reference_centerline(lane, .05)[:-1] for lane in chain]

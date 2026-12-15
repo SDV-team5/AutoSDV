@@ -45,13 +45,64 @@ unchanged v3.0 cloud and projector. See [operating instructions](../README.md#st
 |---|---:|---:|
 | Entry runs completed inside the mapped road | 66/66 | 66/66 |
 | Elevator runs completed inside the mapped road | 66/66 | 66/66 |
-| Minimum projected entry gap | 31.4 cm | 31.4 cm |
+| Minimum projected entry gap | 33.2 cm | 33.2 cm |
 | Minimum projected elevator gap, original limits | 24.6 cm | 16.9 cm |
 | Minimum projected elevator gap, follow-line | 26.2 cm | 17.3 cm |
 
 Each group combines 33 trials per profile with varying steering lag and
 pose noise. These distances use the same 0.55–1.60 m local wall slice as
 v3.0. The bicycle model cannot test NDT, tire grip or the physical clearances.
+
+### Corridor entry through 2424 and 2438
+
+![Centerlines, reference angles, driven offsets and simulated steering commands](figures/entry-v31-v32.png)
+
+Both maps now use the same left turn. The centerline moves by at most 7.03 cm
+from `23a6f58`. The Stage 2 start position, connection to 2435, lane boundaries,
+speed limits and both elevator layouts are unchanged. The shared point
+between 2424 and 2438 moves 1.65 cm along the boundary between them.
+
+| Entry measurement | Previous | Smoothed |
+|---|---:|---:|
+| Minimum reference steering angle, positive left | −0.81° | +0.03° |
+| Maximum reference steering angle | 9.78° | 8.90° |
+| Peak reference steering rate at 0.50 m/s | 3.23°/s | 2.36°/s |
+| Mean of each run's maximum cross-track error | 2.40 cm | 2.22 cm |
+| Minimum modeled body gap to wall returns | 31.4 cm | 33.2 cm |
+
+The first three rows use the authored centerline, including both joins,
+and a 0.319 m wheelbase. The last two use the same 132 entry trials per
+revision across both maps and speed profiles. All 132 finished inside the
+road on each revision. With the same noise seeds and steering delays,
+120 of 132 runs had a lower peak tracking error and all 132 had more wall
+clearance. The worst individual tracking error stayed near 3.5 cm.
+
+There is less room for a rightward tracking error midway through 2424.
+Sampling the centered vehicle every 5 cm, its nearest corner was 10.9 cm
+from the right lane boundary before smoothing and 6.1 cm afterward.
+The minimum on the left is still 5.9 cm. These are distances to mapped lane edges.
+The wall gap in the table measures distance to the point cloud.
+
+**Autoware check on v3.1.** The short route starts 0.12 m into 2427
+and ends 3 m into 2435. The two runs use the nominal RC plant, MPC,
+`--follow-line`, a 0.50 m/s cap and a 0.25× simulation clock. The plant
+supplies pose directly. An earlier attempt on the smoothed map at 0.45×
+timed out with 15 emergency entries and repeated transform timeouts.
+One baseline launch timed out before receiving a pose and was retried.
+
+Both completed 0.25× runs stayed inside the road without an emergency
+stop. The previous map produced a 0.76° right correction during the left
+turn. On the revised map the steering command stayed between 0.33° and
+8.91° left throughout 2424 and 2438. Summing the absolute changes between
+consecutive commands gives 17.48° before smoothing and 13.52° afterward.
+Peak centerline error fell from 1.90 cm to 1.76 cm.
+This is a single comparison with simulated pose. It cannot establish
+how the car will track when localization drifts.
+
+Both runs exceeded the speed cap briefly at 0.526 m/s. Autoware reported
+arrival but the car stopped 59 cm and 55 cm short of the temporary goal,
+respectively. Both miss the 30 cm finish tolerance. This short test skips
+the parking stops and obstacle and cannot earn a full lap pass.
 
 ### Permission and speed tests
 
