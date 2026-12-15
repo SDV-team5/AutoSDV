@@ -69,12 +69,19 @@ def test_live_launcher_uses_marked_geometry_and_lab3_car_settings(tmp_path):
     for name in ('lanelet2_map.osm', 'pointcloud_map.pcd', 'map_projector_info.yaml', 'track.yaml'):
         (alternate / name).symlink_to(course / name)
     assert arguments('launch.sh', '--map', 'alternate')['map_path'] == str(alternate)
-    for version in ('v2.1', 'v2.1-trial', 'v2.2', 'v3.0'):
+    for version in ('v2.1', 'v2.1-trial', 'v2.2', 'v3.0', 'v3.1', 'v3.2'):
         selected = arguments('launch.sh', '--map', version)
         assert Path(selected['map_path']) == course.parent / ('track1-' + version)
         assert selected['vehicle_id'] == 'car_c'
     with pytest.raises(subprocess.CalledProcessError):
         arguments('launch.sh', '--map', 'unknown')
+    staged = arguments('launch.sh', '--map', 'v3.2', '--staged', '--follow-line')
+    cfg = Path(staged['speed_limit_config'])
+    assert cfg.name == 'track1_stages.yaml'
+    from stage_course import map_key
+    assert yaml.safe_load(cfg.read_text())['track1_stage_key'] == map_key(ros_sim.map_directory('v3.2'))
+    with pytest.raises(subprocess.CalledProcessError):
+        arguments('launch.sh', '--staged', '--map', 'v3.0')
     env['FIELD_CAR'] = 'car_b'
     with pytest.raises(subprocess.CalledProcessError):
         arguments('lab3/track1/run.sh')
@@ -125,7 +132,7 @@ def test_live_launcher_uses_marked_geometry_and_lab3_car_settings(tmp_path):
         arguments('launch.sh', '--map', 'draft', '--follow-line')
 
 
-@pytest.mark.parametrize('version', ['v2.1', 'v2.1-trial', 'v2.2', 'v3.0'])
+@pytest.mark.parametrize('version', ['v2.1', 'v2.1-trial', 'v2.2', 'v3.0', 'v3.1', 'v3.2'])
 def test_follow_line_changes_only_tight_lane_speed_limits(version, tmp_path):
     source = ros_sim.map_directory(version)
     original = (source / 'lanelet2_map.osm').read_bytes()
@@ -134,6 +141,10 @@ def test_follow_line_changes_only_tight_lane_speed_limits(version, tmp_path):
     bends = {2489, 2498, 2462, 2476, 2469, 2521}
     if version == 'v2.2':
         bends |= {2543, 2435}
+    if version == 'v3.1':
+        bends = {2435, 2489, 2498, 2476, 2521, 2512}
+    if version == 'v3.2':
+        bends = {2435, 2521, 2476, 2498, 2489}
     for key in bends:
         expected.find(f"relation[@id='{key}']/tag[@k='speed_limit']").set('v', '1.26')
     assert ET.tostring(ET.parse(out / 'lanelet2_map.osm').getroot()) == ET.tostring(expected)
@@ -194,7 +205,7 @@ def test_watch_distinguishes_backward_motion_from_unsigned_speed():
     assert not watch.direction_conflict()
 
 
-@pytest.mark.parametrize('version', ['v2.1-trial', 'v3.0'])
+@pytest.mark.parametrize('version', ['v2.1-trial', 'v3.0', 'v3.1', 'v3.2'])
 def test_compare_elevator_respects_prepared_bend_speeds(tmp_path, version):
     from compare_turns import section
     source = ros_sim.map_directory(version)
@@ -205,7 +216,11 @@ def test_compare_elevator_respects_prepared_bend_speeds(tmp_path, version):
     assert along.min() < -1. and along[-1] > 6. and start[2] < -1.
     assert 6.18 < along[0] < 6.3
     assert min(limits) == pytest.approx(.35)
-    assert max(limits) > .35
+    if version == 'v3.1':
+        # The continuous bend crosses both 2435 and 2512 on this approach.
+        assert max(limits) == pytest.approx(.35)
+    else:
+        assert max(limits) > .35
 
 
 @pytest.mark.parametrize('dense_preview', [True, False])
@@ -281,7 +296,7 @@ def marked_track():
     return yaml.safe_load((ros_sim.ROOT / 'lab3/maps/track1-marked-draft/track.yaml').read_text())
 
 
-@pytest.mark.parametrize('version', ['draft', 'v3.0'])
+@pytest.mark.parametrize('version', ['draft', 'v3.0', 'v3.1', 'v3.2'])
 def test_marked_parking_targets_fit_assigned_lanelets(version):
     folder = ros_sim.map_directory(version)
     lanes = read_lanelets(folder / 'lanelet2_map.osm')
@@ -347,7 +362,7 @@ def test_field_check_distinguishes_a_bay_stop_from_cutting_the_corner(marked_tra
     assert outside_road([inside, missed_bay, cut], folder).tolist() == [False, False, True]
 
 
-@pytest.mark.parametrize('version', ['draft', 'v2.1', 'v2.1-trial', 'v2.2', 'v3.0'])
+@pytest.mark.parametrize('version', ['draft', 'v2.1', 'v2.1-trial', 'v2.2', 'v3.0', 'v3.1', 'v3.2'])
 def test_parking_lanelets_have_native_stop_signs(version):
     root = ET.parse(ros_sim.map_directory(version) / 'lanelet2_map.osm')
     ids = [e.get('id') for e in root.getroot() if 'id' in e.attrib]
@@ -430,7 +445,7 @@ printf "%s\\n" "$@"
     assert yaml.safe_load((tmp_path / 'ndt_voxel_grid_param_file.yaml').read_text()) == grid
 
 
-@pytest.mark.parametrize('version', ['draft', 'v2.1', 'v2.1-trial', 'v2.2', 'v3.0'])
+@pytest.mark.parametrize('version', ['draft', 'v2.1', 'v2.1-trial', 'v2.2', 'v3.0', 'v3.1', 'v3.2'])
 def test_marked_reference_fits_lanelets_and_field_steering_limits(version):
     # Use the published centerline ways and the car's body dimensions. A direct
     # chord across successive bays or the elevator entrance must fail this check.
@@ -442,8 +457,13 @@ def test_marked_reference_fits_lanelets_and_field_steering_limits(version):
                   2255, 2355, 2352, 2368, 2365, 2371, 2087, 2090, 2093)
     else:
         order += (2427, 2424, 2438) if version != 'v2.2' else (2579, 2529, 2543)
-        order += (2435, 2489, 2498, 2462, 2476, 2469, 2521, 2512, 2255, 2355, 2352,
-                  2368, 2365, 2396, 2385, 2410, 2417)
+        if version == 'v3.1':
+            order += (2435, 2489, 2498, 2476, 2521, 2512)
+        elif version == 'v3.2':
+            order += (2435, 2521, 2476, 2498, 2489, 2512)
+        else:
+            order += (2435, 2489, 2498, 2462, 2476, 2469, 2521, 2512)
+        order += (2255, 2355, 2352, 2368, 2365, 2396, 2385, 2410, 2417)
     assert set(order) == lanes.keys()
     track = yaml.safe_load((folder / 'track.yaml').read_text())
     for key, lane_id in [('start_pose', order[0]), ('goal_pose', order[-1])]:

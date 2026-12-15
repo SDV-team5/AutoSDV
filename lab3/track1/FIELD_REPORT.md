@@ -1,11 +1,92 @@
 # Track 1 field investigation
 
-**Check the new v3.0 map under manual control before an autonomous lap.**
+**Resolve the reported stationary spin before an autonomous test.** A complete
+LiDAR scan alone cannot establish heading. Compare stationary IMU yaw rate,
+the transformed gyro, NDT heading and EKF heading after the TA calibration
+check. The new lanelets do not correct a gyro, TF or localization fault.
 The team reports that both Stage 1 stops and the Stage 3 obstacle stop
 worked on `09c288b`. The first turn and the U-turn near 2476 still failed.
 The site report describes a possible wrong-turn localization match. The
 two diagnostic lap bags predate that trial. The two recordings contain no
 independent ground truth. Times below are seconds from the start of each bag.
+
+## December 15 staged runs
+
+Start with [v3.1](../maps/track1-v3.1) for its larger simulated clearance.
+[V3.2](../maps/track1-v3.2) provides the clockwise comparison. Both use the
+unchanged v3.0 cloud and projector. See [operating instructions](../README.md#stage-permissions-and-speed-control).
+
+![Two circular paths, the new parking target and a nominal Stage 4 speed trace](figures/stages-v31-v32.png)
+
+### Map changes and evidence
+
+- The second parking target, its stop line, sign, simulated box and lane
+  boundaries moved 16 cm away from the wall. The approach and departure
+  blend back to the original path. At the two requested poses the modeled
+  body gaps to returns 0.12–1.60 m above the road are 47.6 cm at 2113 and
+  48.9 cm at 2157, previously 32.9 cm at 2157. Check the real bay markings.
+- The v3.0 reference already curved within 2462 and 2469 despite the short
+  straight boundary segments. Both IDs have been removed. The three centerline
+  ways on 2498, 2476 and 2521 now sample one 1.27 m radius circle. On v3.1 the
+  order is 2435 → 2489 → 2498 → 2476 → 2521 → 2512. On v3.2 it is
+  2435 → 2521 → 2476 → 2498 → 2489 → 2512. The connectors retain the
+  southbound entry and northbound return with driving-relative left and right.
+- The first 1.32 m radius candidate passed the bicycle lane checks but failed
+  the elevator gate heading check on both full laps. The revised transitions
+  passed that check. Maximum reference steering rates at 0.50 m/s were
+  14.5°/s and 14.8°/s respectively.
+- Autoware's native mission planner accepted all 270 requests per map.
+  Each of the ten start-stage and end-stage combinations used 27 goal
+  variations at 0 or ±5 cm in X and Y and 0 or ±5° in yaw. The returned IDs
+  matched the intended route in every case. The installed planner process
+  still crashed on teardown after returning the routes, as seen on v3.0.
+
+| Model test | v3.1 | v3.2 |
+|---|---:|---:|
+| Entry runs completed inside the mapped road | 66/66 | 66/66 |
+| Elevator runs completed inside the mapped road | 66/66 | 66/66 |
+| Minimum projected entry gap | 31.4 cm | 31.4 cm |
+| Minimum projected elevator gap, original limits | 24.6 cm | 16.9 cm |
+| Minimum projected elevator gap, follow-line | 26.2 cm | 17.3 cm |
+
+Each group combines 33 trials per profile with varying steering lag and
+pose noise. These distances use the same 0.55–1.60 m local wall slice as
+v3.0. The bicycle model cannot test NDT, tire grip or the physical clearances.
+
+### Permission and speed tests
+
+The isolated ROS test used the installed external velocity selector,
+the staged speed publisher, a simulated AD API, synthetic localization and
+wheel feedback. One route remained set through four Enter prompts. In a
+separate selector test, stale, wrong-map and out-of-range inputs resulted in
+zero. A valid request raised the selected limit from 0.5 to 2 m/s. There was
+no hardware connection or real autonomous engagement.
+
+The speed section runs from the beginning of 2385 to an inset goal 0.82 m
+before the end of 2417. The v3.0 bump center projects 8.63 m from this start,
+shorter than the nominal 10 m. The ±0.50 m bump window is provisional.
+The evaluation uses the measured wheel speed, a ±0.10 m/s tolerance on the
+approach average, ±0.05 m/s across the bump and a continuous second in
+1.95–2.00 m/s. Any sampled peak above 2.00 m/s fails. The terminal lane
+still carries 2 km/h. The protocol applies the 2 m/s rehearsal ceiling
+requested by the team. The original challenge's 3 m/s criterion remains open.
+
+The [longitudinal test](stage_bench.py) runs the RC plant, actuator and
+wheel estimator with an ideal route coordinate, simulated speed feedback
+and a modeled goal stop. It omits the physical bump, NDT and the full
+Autoware planner. The simulator uses integral gain 20 after a gain and ramp
+sweep. Hardware uses Car C's existing calibration and different PID timing.
+An exploratory run substituting Car C's motor thresholds in the generic
+plant produced a 0.96 m/s minimum drive speed, inconsistent with the car's
+recorded low-speed calibration. It failed the terminal speed test. Do not
+transfer the simulation gains directly to the car.
+
+Both nominal synthetic ROS bags graded at 0.980 m/s average to the bump,
+0.978–1.022 m/s across it, a 1.985 m/s peak, a 1.45 s hold and a stop
+8 cm short of the goal. Across eight simulated plant variants all eight
+wheel estimates passed. Seven chassis traces passed. The low-battery
+chassis held the band for only 0.60 s. Verify measured speeds, the bump
+position and the ability to stop under real load before scoring a run.
 
 ## v3.0 map alignment
 

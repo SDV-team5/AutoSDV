@@ -37,9 +37,13 @@ the new frame before using the course coordinates for a field run.
 
 ### Track 1 on the car
 
+For the December 15 course, use the [stage permission instructions](#stage-permissions-and-speed-control).
+First check localization under manual control. A spinning or drifting pose at
+standstill rules out an autonomous test even when LiDAR messages are arriving.
+
 The computer labelled B is on the C chassis. Both `./launch.sh` and
 `lab3/track1/run.sh` select `car_c`, CUDA NDT and a requested 1.8 km/h
-(0.50 m/s) cap. They refuse a conflicting `FIELD_CAR`. The marked draft
+(0.50 m/s) cap by default. They refuse a conflicting `FIELD_CAR`. The marked draft
 is for supervised evaluation. Read the [bag analysis and test results](track1/FIELD_REPORT.md)
 before enabling drive. Localization at 2222 and live obstacle detection still
 need validation.
@@ -77,6 +81,8 @@ Use the same map name in the simulator, replay or live launcher. Omitting
 | `v2.1-trial` | `lab3/maps/track1-v2.1-trial` | Same diagonal, revised elevator loop | Offline trial below |
 | `v2.2` | `lab3/maps/track1-v2.2` | 2579 → 2529 → 2543 | `./launch.sh --map v2.2` |
 | `v3.0` | `lab3/maps/track1-v3.0` | v2.1-trial on the December 14 point cloud | `./launch.sh --map v3.0` |
+| `v3.1` | `lab3/maps/track1-v3.1` | Moved 2157, circular counterclockwise loop | `./launch.sh --map v3.1` |
+| `v3.2` | `lab3/maps/track1-v3.2` | Same parking, clockwise loop | `./launch.sh --map v3.2` |
 
 For example, run `lab3/track1.sh ros-sim --field --map v2.1 --out tmp/track1`
 or `lab3/replay.sh --track1 --map v2.2`. The v2 proposals use a different
@@ -84,6 +90,70 @@ elevator direction and an inset test goal at (6.00, 25.35), yaw 0.006 rad.
 Their original road ends near x = 6.82 m, leaving too little room for the
 vehicle front at the draft goal. See the [clearance comparison](track1/FIELD_REPORT.md).
 The proposals are for testing. None is cleared for autonomous use.
+
+### Stage permissions and speed control
+
+The staged protocol works with v3.1 and v3.2. See the [map comparison and
+test limits](track1/FIELD_REPORT.md#december-15-staged-runs). Use a built
+workspace and run `source install/setup.bash` from the AutoSDV root in each
+terminal. No submodule pins changed. Check that the sourced speed node includes
+the new watchdog with `python3 -c 'from autosdv_speed_limit.speed_limit import staged_limit'`.
+If this fails on an existing install, run `colcon build --packages-select autosdv_speed_limit --symlink-install`
+and source the setup again. A symlink install already resolving this checkout needs no rebuild.
+
+1. Before running the planner, use `lab3/track1.sh ndt-test --map v3.1 --mode baseline`.
+   Check a stationary pose and both turns manually. Close this test before launching the full stack.
+2. Start recording in a separate terminal with `lab3/record_track1.sh ../bags/staged-v31-run1`.
+   Use a new directory per attempt and keep recording through the final standstill.
+3. Start `./launch.sh --map v3.1 --follow-line --staged`. Initialize the pose in RViz,
+   clear old routes and leave Auto off. The staged default speed request starts at zero.
+4. In another terminal run `lab3/track1.sh stages --map v3.1 --from-stage 1 --through 4`.
+   Press Enter at the first stationary prompt to request **one route** to the selected
+   final goal. Review the path and engage Auto in RViz when ready. Each subsequent
+   permission releases a planned speed hold on the same route. The terminal never
+   engages Auto, clears a route or sends actuator commands. Do not set another goal
+   or override the speed in RViz during the run.
+5. Stop the recorder after at least one second at the finish. Grade the bag with
+   `lab3/track1.sh benchmark --map v3.1 ../bags/staged-v31-run1 --out /tmp/stage4.json`.
+
+Use v3.2 consistently in all terminals for clockwise travel. Set `--through 2` to
+end after the loop. For a Stage 4 attempt alone use `--from-stage 4 --through 4`
+with the rear axle 0.4–2.4 m before 2385 on 2396, aligned with the route.
+Stages 2 and 3 use the same start window relative to their gates. Stage 1 starts
+near the v3.0 pose below. The terminal discards early input. It requires 0.75 s
+at rest and a zero selected speed limit. Enter at each prompt to proceed or
+type `q` then Enter to finish there.
+
+| Stage | Entry | Goal if selected as last stage |
+|---|---|---|
+| 1 | Start pose on 2106 | 2427 after both parking stops |
+| 2 | 2424 toward the elevator | 2512 on the return |
+| 3 | 2255 outbound | 2396 before the speed section |
+| 4 | Start of 2385 | Inside 2417 with room for the front of the car |
+
+The earlier default 1.8 km/h cap explains why increasing the 2410 tag alone
+could not raise speed. With `--staged`, the default-limit publisher requires
+fresh requests from one matching terminal. Requests expire in 0.35 s. The
+effective limit may be lower due to other Autoware constraints. If the terminal
+exits, the watchdog requests zero while the speed node is running. These are
+planner requests. Keep the manual override available. On a fault take control,
+check the car is stopped, resolve the cause and reset the route before trying again.
+
+Stage 4 targets 1 m/s up to and across the bump. Acceleration starts only after
+the bump window and entry into 2410. The rehearsal ceiling is **2 m/s**.
+The governor requests up to 1.985 m/s, then plans the transition back to
+0.50 m/s before the 2 km/h lanelet 2417. Autoware handles the final stop.
+The real Car C speed PID and the 8 km/h map tag on 2410 are unchanged.
+
+The benchmark reports the first-section average, bump range, longest continuous
+1.95–2.00 m/s interval, peak, overall average and finish error. Compare the
+default limit, selected limit, command and odometry peaks in `stage4_peaks_mps`
+to see where speed is being limited. It checks permission,
+standstill, lane limits, continuity and pose consistency. Missing evidence or a
+failed check gives a nonzero exit code. Record one attempt per bag. Earlier bags
+lack the permission events. For a longitudinal simulation use
+`lab3/track1.sh stage-bench --map v3.1 --variant all --out /tmp/plant.json`.
+The legacy `marked-bench` still grades the original 3 m/s challenge.
 
 ### December 14 map
 
@@ -109,14 +179,14 @@ Compare against the same command without `--follow-line` and against `--map v2.1
 The optional mode is also recognized by `launch.sh`. It does not engage the car.
 The default launch stays on the draft with its existing settings.
 
-The mode accepts the v2 proposals, the elevator trial and v3.0. It requires a
+The mode accepts the v2 proposals, the elevator trial and all v3 maps. It requires a
 single continuous chain of explicit centerlines, which the draft lacks on its last
 straight. It checks the modeled steering angle and samples the vehicle footprint
 against the local road. It writes a private copy of the map with lower limits
 on tight curves, uses the [tracking profile](track1/follow_line.yaml), and
 keeps stop signs, the obstacle planner, steering constraints and emergency
 handling active. The speed requests are 0.35 m/s on tight bends and at most
-0.50 m/s elsewhere. Measured speed can overshoot. The extra simulator check
+0.50 m/s elsewhere unless staged speed control is selected. Measured speed can overshoot. The extra simulator check
 fails a follow-line run if emergency stops are observed.
 
 To compare the geometry and lane speed limits without ROS, run this from the

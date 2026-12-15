@@ -20,7 +20,7 @@ CONFIG = ROOT / 'src/launcher/autosdv_launch/config'
 def arguments(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     maps = parser.add_mutually_exclusive_group(required=True)
-    maps.add_argument('--map', type=map_directory, help='v2.1, v2.1-trial, v2.2, v3.0, draft or a complete map folder')
+    maps.add_argument('--map', type=map_directory, help='v2.1, v2.1-trial, v2.2, v3.0, v3.1, v3.2, draft or a complete map folder')
     maps.add_argument('--pcd', type=Path, help='single local PCD without a registered Lanelet map')
     parser.add_argument('--after', type=float, default=10., metavar='SECONDS',
                         help='time with fresh NDT, EKF and wheel/gyro twist after initialization (default 10)')

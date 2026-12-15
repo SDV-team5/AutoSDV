@@ -54,7 +54,7 @@ PY
     fi
 fi
 if (( $# )); then
-    echo "Usage: $0 [--track1 [--map draft|v2.1|v2.1-trial|v2.2|v3.0|DIR] [--candidate] [--cuda]]" >&2
+    echo "Usage: $0 [--track1 [--map draft|v2.1|v2.1-trial|v2.2|v3.0|v3.1|v3.2|DIR] [--candidate] [--cuda]]" >&2
     exit 2
 fi
 play_launch launch autosdv_launch autosdv.launch.yaml \

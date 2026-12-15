@@ -1,0 +1,55 @@
+status: v3.2 circular elevator clockwise, field verification pending
+frame: map
+course_yaw_rad: -0.04799655442984406
+wall_height_above_road_m: [0.55, 1.6]
+forward_path_length_m: 7.0
+center_line_resolution_m: 0.1
+optimizer_point_interval_m: 0.2
+track1_cornering: true
+dense_velocity_smoother_preview: true
+sim_ki_speed: 20.0
+source_marks: ../track1-marked-draft/MTK-challenge-markup.png
+start_pose:
+  x: 2.021474
+  y: -0.3173138
+  yaw: 3.093596099
+parking_boxes_xmin_xmax_ymin_ymax:
+- [-8.540124, -7.450124, 1.4956626, 2.0356626]
+- [-15.862669, -15.142669, 1.826247, 2.376247]
+parking_poses:
+- x: -7.863686
+  y: 1.7341201
+  yaw: 3.116857753
+- x: -15.3516981
+  y: 2.0991013
+  yaw: 3.103917753
+parking_dwell_s: 3
+turn_area_centre_xy: [-23.6845464, -8.4127341]
+nominal_turn_area_width_m: 4.0
+temporary_obstacle_xy: [-20.8608173, 16.5267552]
+temporary_obstacle_ground_z: -1.386396
+segment4_estimated_marks_xy:
+  start: [-18.8099402, 25.5453161]
+  bump_centre: [-11.3185773, 25.1854801]
+  end: [3.4643788, 24.4754038]
+segment4_marks_xy:
+  start: [-18.78839678, 25.63543228]
+  bump_centre: [-10.1699016, 25.1303053]
+  end: [7.58146686, 24.40784687]
+goal_pose:
+  x: 6.7663359
+  y: 24.4369378
+  yaw: -0.041996554
+speed_subsegment_lengths_in_brief_m: [10.0, 17.5]
+assumptions:
+- The goal is inset from the end of 2417 for the vehicle footprint. Survey the finish
+  mark on site.
+- The mapped reference follows both marked rear-axle parking goals in the direction
+  of travel, then returns to the corridor.
+- Stage 4 follows 2385 through 2417. The estimated bump kept the v3.0 map position.
+  The 10 and 17.5 m distances are the nominal brief only.
+- Stop signs on 2113 and 2157 request a dwell on a through route. The physical stopping
+  positions still need verification with Car C.
+- Bay 2157 and its simulated box moved 0.16 m away from the wall. Verify the physical
+  marking before use.
+stage_protocol: 1

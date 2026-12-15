@@ -14,10 +14,16 @@ editing it, never above 10 km/h (the RC car; Lab 3's lanelet maximum too). The l
 carry the per-segment limits; Autoware drives at the lower of the two. RViz's Set Velocity Limit publishes on the same topic; the node
 takes such a value over (clamped to 10) until the file next changes. Lab 3's run recording
 keeps the limit in force (/planning/scenario_planning/max_velocity).
+
+The Track 1 --staged launcher selects a separate track1_stages.yaml. In that
+mode a map-specific heartbeat replaces file reload and RViz limit adoption.
+The node requests zero when the terminal is absent or its requests expire.
 """
 
+import math
 import os
 import sys
+import time
 from typing import Optional, Tuple
 
 DEFAULT_KMH = 3.0              # the shipped config/speed_limit.yaml
@@ -27,6 +33,42 @@ KEY = 'max_speed_kmh'
 TOPIC = '/planning/scenario_planning/max_velocity_default'
 SELECTED_TOPIC = '/planning/scenario_planning/max_velocity'
 REPEAT_S = 1.0                 # s between repeats of the current limit (and file checks)
+STAGE_REQUEST = '/track1/stages/limit'
+STAGE_TIMEOUT = .35
+
+
+def staged_limit(request, age, stamp_age, sources):
+    """The opt-in staged ceiling expires on stale, conflicting or invalid commands."""
+    if (sources != 1 or not 0 <= age <= STAGE_TIMEOUT or not 0 <= stamp_age <= STAGE_TIMEOUT
+            or not math.isfinite(request) or not 0 <= request <= 2.):
+        return 0.
+    return request
+
+
+def staged_node(node, pub, key):
+    """Sole default-limit publisher for a staged run. Start and fail closed."""
+    from autoware_internal_planning_msgs.msg import VelocityLimit
+    latest = None
+
+    def receive(msg):
+        nonlocal latest
+        latest = (msg, time.monotonic()) if msg.sender == key else None
+
+    def tick():
+        now = node.get_clock().now()
+        msg = VelocityLimit()
+        msg.stamp, msg.sender = now.to_msg(), key
+        if latest is not None:
+            request, received = latest
+            stamp = request.stamp
+            age = (now.nanoseconds - (stamp.sec*10**9 + stamp.nanosec))*1e-9
+            msg.max_velocity = staged_limit(request.max_velocity, time.monotonic()-received,
+                                            age, node.count_publishers(STAGE_REQUEST))
+        pub.publish(msg)
+
+    node.create_subscription(VelocityLimit, STAGE_REQUEST, receive, 1)
+    node.create_timer(.05, tick)
+    tick()
 
 
 def kmh_to_mps(kmh: float) -> float:
@@ -139,9 +181,16 @@ def main(argv=None) -> int:
         if value is not None and value != state['kmh']:
             publish(value, msg.sender or 'another node')
 
-    node.create_subscription(VelocityLimit, TOPIC, on_other, 10)
-    node.create_timer(REPEAT_S, tick)
-    publish(kmh, path)
+    if os.path.basename(path) == 'track1_stages.yaml':
+        import yaml
+        with open(path, encoding='utf-8') as stream:
+            key = yaml.safe_load(stream)['track1_stage_key']
+        log.info(f'Staged speed control {key} waits at zero for fresh permission')
+        staged_node(node, pub, key)
+    else:
+        node.create_subscription(VelocityLimit, TOPIC, on_other, 10)
+        node.create_timer(REPEAT_S, tick)
+        publish(kmh, path)
     try:
         rclpy.spin(node)
     except (KeyboardInterrupt, ExternalShutdownException):

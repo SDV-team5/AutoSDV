@@ -1,0 +1,82 @@
+"""Run the staged limits against the RC simulator's longitudinal plant and speed controller."""
+import argparse
+import json
+import math
+from pathlib import Path
+
+import numpy as np
+import yaml
+from autosdv_rc_sim.lockstep import Lockstep, load_actuator_params
+from autosdv_rc_sim.params import load_vehicle, variant_names
+from autosdv_rc_sim.track import default_track_dir, load_track
+
+from benchmark import grade
+from map_dir import map_directory
+from stage_course import Course, Governor
+
+
+class Straight:
+    name = 'stage4'
+
+    def __init__(self, course, runup):
+        self.gov = Governor(course, 4, 4)
+        self.origin = course.gates[4]-runup
+        self.grant = None
+
+    def command(self, t_ns, position, speed):
+        # Sample progress at 20 Hz. The RC plant simulates 1 kHz motor and chassis dynamics.
+        if t_ns % 50_000_000 == 0:
+            now = t_ns/1e9
+            s = self.origin+position
+            ceiling = self.gov.step(now, s, speed)
+            if self.gov.ready(now):
+                self.gov.grant(now)
+                self.grant = now
+            # Stand-in for the trajectory planner's terminal stop at the inset goal.
+            remaining = max(0., self.gov.course.finish-s-.08)
+            self.target = min(ceiling, math.sqrt(2*.6*remaining))
+        return self.target, False, self.gov.phase
+
+    def done(self, t_ns, position, speed, target):
+        return False
+
+
+def simulate(folder, variant='nominal', runup=1.15, ki=None):
+    course = Course(folder)
+    if ki is None:
+        ki = yaml.safe_load((folder/'track.yaml').read_text())['sim_ki_speed']
+    scenario = Straight(course, runup)
+    plant = Lockstep(load_vehicle(variant=variant), load_actuator_params(), dict(ki_speed=ki),
+                     load_track(default_track_dir()), variant)
+    trace = plant.run(scenario, max_time=39.)
+    t = np.asarray(trace.column('t'))[::5]
+    s = np.asarray(trace.column('s'))[::5]+scenario.origin
+    poses = np.c_[t, s, np.zeros_like(t)]
+    events = [dict(stamp=scenario.grant, key=course.key, event='permission', stage=4)]
+    report = dict(variant=variant, sim_ki_speed=ki, runup_m=runup)
+    for metric in ('measured', 'speed'):
+        try:
+            report[metric] = grade(course, poses, np.c_[t, trace.column(metric)[::5]], events)
+        except ValueError as exc:
+            report[metric] = dict(passed=False, reason=str(exc))
+    report['passed'] = all(report[k]['passed'] for k in ('measured', 'speed'))
+    return report, trace, scenario
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--map', required=True, type=map_directory)
+    parser.add_argument('--variant', choices=[*variant_names(), 'all'], default='nominal')
+    parser.add_argument('--out', type=Path)
+    args = parser.parse_args()
+    variants = variant_names() if args.variant == 'all' else [args.variant]
+    results = [simulate(args.map, variant)[0] for variant in variants]
+    output = json.dumps(results, indent=2, allow_nan=False)
+    if args.out:
+        args.out.write_text(output+'\n')
+    print(output)
+    return 0 if all(r['passed'] for r in results) else 1
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())
