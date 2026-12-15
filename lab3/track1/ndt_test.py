@@ -23,15 +23,20 @@ def arguments(argv=None):
     maps = parser.add_mutually_exclusive_group(required=True)
     maps.add_argument('--map', type=map_directory, help='v2.1, v2.1-trial, v2.2, v3.0, v3.1, v3.2, draft or a complete map folder')
     maps.add_argument('--pcd', type=Path, help='single local PCD without a registered Lanelet map')
-    parser.add_argument('--after', type=float, default=10., metavar='SECONDS',
+    parser.add_argument('--after', type=float, metavar='SECONDS',
                         help='time with fresh NDT, EKF and wheel/gyro twist after initialization (default 10)')
-    parser.add_argument('--mode', choices=('off', 'shadow', 'baseline'), default='off',
-                        help='after warmup, stop NDT (default), observe without fusion, or keep fusion')
+    parser.add_argument('--mode', choices=('off', 'shadow', 'baseline', 'entry'), default='off',
+                        help='timed off/shadow, baseline fusion, or entry from 6145 to inbound 31024')
     parser.add_argument('--replay', action='store_true', help='sensor bag on /clock, built-in CPU NDT, no drivers')
     parser.add_argument('--zed-serial', metavar='SN', help='select the live ZED and its IMU (default ZED_SERIAL)')
     parser.add_argument('--cuda', action='store_true', help='use CUDA also during replay (always used live)')
     parser.add_argument('--no-rviz', action='store_true', help='use an external RViz')
     args = parser.parse_args(argv)
+    if args.mode == 'entry' and (args.after is not None or args.map is None
+                                 or args.map.name not in ('track1-v3.1', 'track1-v3.2')):
+        parser.error('entry requires --map v3.1 or v3.2 and uses positions instead of --after')
+    if args.after is None:
+        args.after = 10.
     if args.replay and args.zed_serial is not None:
         parser.error('--zed-serial selects a live camera and cannot be used with --replay')
     if not args.replay and args.zed_serial is None:
@@ -127,9 +132,11 @@ def description(args, opts):
         if not context.is_shutdown:
             return [Shutdown(reason=f'NDT test monitor exited with code {event.returncode}')]
 
-    actions.append(ExecuteProcess(
-        cmd=[sys.executable, str(Path(__file__).with_name('ndt_window.py')), args.mode, str(args.after),
-             opts['use_sim_time']], output='screen', on_exit=monitor_exit))
+    cmd = [sys.executable, str(Path(__file__).with_name('ndt_window.py')), args.mode, str(args.after),
+           opts['use_sim_time']]
+    if args.mode == 'entry':
+        cmd.append(str(args.map))
+    actions.append(ExecuteProcess(cmd=cmd, output='screen', on_exit=monitor_exit))
     return LaunchDescription(actions)
 
 
@@ -141,8 +148,9 @@ def main():
         if args.zed_serial is not None:
             select_zed(args.zed_serial, Path(folder) / 'zed')
         opts = stack_options(args, Path(folder))
+        test = 'entry 6145 to 31024' if args.mode == 'entry' else f'{args.mode} after {args.after:g} s'
         print(f"Manual RC only | car_c | {args.map or args.pcd} | {opts['pose_source']} | "
-              f"{args.mode} after {args.after:g} s | no actuator", flush=True)
+              f"{test} | no actuator", flush=True)
         service = LaunchService(argv=[])
         service.include_launch_description(description(args, opts))
         return service.run()

@@ -48,7 +48,7 @@ class Window:
         return self.initialized and (self.cut is None or self.mode == 'baseline')
 
 
-def run(node, mode, after):
+def run(node, mode, after, folder=None):
     import rclpy
     from autoware_adapi_v1_msgs.msg import LocalizationInitializationState as Init
     from geometry_msgs.msg import PoseWithCovarianceStamped as Pose, TwistWithCovarianceStamped
@@ -57,7 +57,12 @@ def run(node, mode, after):
     from std_msgs.msg import String
     from std_srvs.srv import SetBool
 
-    window = Window(mode, after)
+    if mode == 'entry':
+        from ndt_entry import EntryGate
+        from pathlib import Path
+        window = EntryGate(Path(folder))
+    else:
+        window = Window(mode, after)
     latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
     status = node.create_publisher(String, STATUS, latched)
     out = node.create_publisher(Pose, CORRECTION, 10)
@@ -83,7 +88,13 @@ def run(node, mode, after):
     def sample(key, msg):
         t = now()
         stamp = msg.header.stamp
-        window.advance(t, key, stamp.sec+stamp.nanosec*1e-9)
+        seconds = stamp.sec+stamp.nanosec*1e-9
+        if mode == 'entry':
+            fix = window.sample(key, t, seconds, msg)
+            if fix is not None:
+                out.publish(fix)
+            return
+        window.advance(t, key, seconds)
         if key == 'ndt':
             if window.forward:
                 out.publish(msg)
@@ -99,6 +110,9 @@ def run(node, mode, after):
     def report():
         nonlocal pending, confirmed
         t = now()
+        if mode == 'entry':
+            window.tick(t)
+            return announce(window.status())
         window.advance(t)
         if window.cut is None:
             if pending and not pending.done():
@@ -149,11 +163,11 @@ if __name__ == '__main__':
     import rclpy
     from rclpy.parameter import Parameter
 
-    mode, after, sim = sys.argv[1:]
+    mode, after, sim, *folder = sys.argv[1:]
     rclpy.init(args=[])
     node = rclpy.create_node('track1_ndt_test', parameter_overrides=[Parameter('use_sim_time', value=sim == 'true')])
     try:
-        run(node, mode, float(after))
+        run(node, mode, float(after), *folder)
     except (KeyboardInterrupt, rclpy.executors.ExternalShutdownException):
         pass
     finally:

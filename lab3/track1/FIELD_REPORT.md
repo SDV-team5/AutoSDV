@@ -10,6 +10,85 @@ The site report describes a possible wrong-turn localization match. The
 two diagnostic lap bags predate that trial. The two recordings contain no
 independent ground truth. Times below are seconds from the start of each bag.
 
+## First-turn localization experiment
+
+Use the [Saturday execution guide](../../lab4/guide/README.md) for the two
+manual passes. The team placed the physical car at 6153 (−21.06, 0.46)
+and the RViz icon near 6322 (−21.98, 4.75), following a right turn.
+The map points are 4.39 m apart. The forward tangent at 6322 points
+126° clockwise from the tangent at 6153. These are map measurements.
+The incident bag and a measured heading at the moment of divergence are
+unavailable. A sequence of bad matches, a bad seed or a yaw error could
+all put the icon there.
+
+![Map positions and peak EKF errors under injected poses](../../lab4/guide/entry.png)
+
+The live configuration sets the initial-to-result distance tolerance to
+3 m. In the pinned CUDA matcher's synchronous path,
+[the convergence decision](https://github.com/NEWSLabNTU/cuda_ndt_matcher/blob/6a8712f79fb8a1ae7a05fc4e6314e9aca0ab943a/src/cuda_ndt_matcher/src/node/processing.rs#L179-L212)
+checks iterations, oscillation and score. The
+[pose publisher](https://github.com/NEWSLabNTU/cuda_ndt_matcher/blob/6a8712f79fb8a1ae7a05fc4e6314e9aca0ab943a/src/cuda_ndt_matcher/src/node/callbacks.rs#L141-L155)
+uses that decision. Do not assume the distance parameter rejects a 4 m
+match. Compare the recorded NDT initial pose, result, EKF, corrected yaw
+rate and an external mark at the same timestamps. An EKF seed already
+on the wrong branch could even give a small initial-to-result distance.
+
+### Isolated Autoware EKF tests on v3.1
+
+The local Autoware 1.5.0 EKF ran at 50 Hz with the car's parameters,
+synthetic wheel and gyro twist at 50 Hz and poses at 10 Hz with a 60 ms
+delay. The reference moved at 0.50 m/s. Eleven consecutive poses near
+6153 were replaced by the position and heading of 6322. This tests the
+response to wrong poses. It does not estimate how often NDT produces them.
+
+| Input to test EKF | False poses forwarded | Peak position error | Peak heading error |
+|---|---:|---:|---:|
+| Baseline, all fixes | 11/11 | 2.26 m | 54.9° |
+| Entry, ideal twist | 0/11 | 0.012 m | 0.36° |
+| Entry, +0.09°/s gyro bias and 2 ms pose delay | 0/11 | 0.034 m | 1.00° |
+
+For the ideal run the gate held fixes from 2.13 s to 11.28 s, then
+resumed at 11.63 s. The first EKF missing-pose error arrived at 4.19 s.
+The [local EKF parameters](../../src/launcher/autosdv_launch/config/localization/ekf_localizer.param.yaml)
+set the warning and error thresholds to 50 and 100 cycles. See the
+[Autoware EKF localizer documentation](https://autowarefoundation.github.io/autoware_core/main/localization/autoware_ekf_localizer/).
+The autonomous launcher and its diagnostics remain unchanged. A separate
+reversed-yaw test produced STOP before the exit. With persistent false
+poses, the monitor reported STOP two seconds after the exit and forwarded
+none of 98 false fixes. STOP only warns the RC driver.
+
+The section is 4.57 m long. Translation comes from wheel speed, heading
+change from the gyro. Integrating acceleration would add another source
+of drift. In a separate 20 Hz model, each ground-truth displacement was
+scaled by the wheel error and rotated by the accumulated yaw error. The
+test used speeds from 0.30 to 0.50 m/s in 0.05 increments, wheel scale
+errors of 0, ±2 and ±5%, and gyro biases of 0, ±0.09, ±0.5 and ±1°/s.
+With accurate fixes after the turn, all 45 cases within ±2% and ±0.09°/s
+resumed fusion. The other 130 cases reached STOP. At 0.50 m/s with exact
+wheel speed, +0.09°/s produced 3 cm and 0.82° of error by the exit.
++1°/s produced 33 cm and 9.15°. These are sensitivity tests with no slip
+or sensor noise. They are not probabilities of recovery on the car.
+
+### Updated lane boundaries on v3.1 and v3.2
+
+The earlier centerline smoothing at `2577eff` left long, straight lane
+edges. The updated bounds follow the same centerline through 2427, 2424
+and 2438, blending into 2435. The maximum change between consecutive
+boundary headings fell from 40.1° to 4.5° on the left and from 94.8°
+to 4.5° on the right. Sampling the centered footprint every 5 cm on
+2424 and 2438, the nearest corner-to-edge gaps rose from 5.9 to 17.3 cm
+on the left and 6.1 to 16.6 cm on the right. The centerline, stops,
+cloud and physical wall locations did not move. One new boundary is
+closer to the wall returns. Check actual clearance on site.
+
+All 132 repeated entry trials stayed inside the lane with a minimum
+modeled wall gap of 33.2 cm. The native planner returned all 540 expected
+routes and still segfaulted during teardown. A short v3.1 follow-line
+MPC simulation at 0.25× with ideal localization had 1.76 cm peak lateral
+error, no road departures and no emergency stops. It reached 0.526 m/s
+and stopped 0.56 m short of the test goal, outside the 0.30 m tolerance.
+The larger lane margin had negligible effect on nominal tracking.
+
 ## ZED IMU comparison
 
 The two December 11 laps have identical `zedxm_left_camera_frame` to
@@ -82,12 +161,16 @@ v3.0. The bicycle model cannot test NDT, tire grip or the physical clearances.
 
 ### Corridor entry through 2424 and 2438
 
+This comparison covers the centerline revision from `23a6f58` to
+`2577eff`. See the [updated lane boundaries](#updated-lane-boundaries-on-v31-and-v32)
+for the current edge clearances.
+
 ![Centerlines, reference angles, driven offsets and simulated steering commands](figures/entry-v31-v32.png)
 
-Both maps now use the same left turn. The centerline moves by at most 7.03 cm
+Both maps used the same left turn. The centerline moved by at most 7.03 cm
 from `23a6f58`. The Stage 2 start position, connection to 2435, lane boundaries,
-speed limits and both elevator layouts are unchanged. The shared point
-between 2424 and 2438 moves 1.65 cm along the boundary between them.
+speed limits and both elevator layouts were unchanged. The shared point
+between 2424 and 2438 moved 1.65 cm along the boundary between them.
 
 | Entry measurement | Previous | Smoothed |
 |---|---:|---:|
