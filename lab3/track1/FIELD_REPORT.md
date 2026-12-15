@@ -12,7 +12,7 @@ independent ground truth. Times below are seconds from the start of each bag.
 
 ## First-turn localization experiment
 
-Use the [Saturday execution guide](../../lab4/guide/README.md) for the two
+Use the [Saturday execution guide](../../exec_guide/README.md) for the two
 manual passes. The team placed the physical car at 6153 (−21.06, 0.46)
 and the RViz icon near 6322 (−21.98, 4.75), following a right turn.
 The map points are 4.39 m apart. The forward tangent at 6322 points
@@ -21,7 +21,7 @@ The incident bag and a measured heading at the moment of divergence are
 unavailable. A sequence of bad matches, a bad seed or a yaw error could
 all put the icon there.
 
-![Map positions and peak EKF errors under injected poses](../../lab4/guide/entry.png)
+![Map positions and peak EKF errors under injected poses](../../exec_guide/entry.png)
 
 The live configuration sets the initial-to-result distance tolerance to
 3 m. In the pinned CUDA matcher's synchronous path,

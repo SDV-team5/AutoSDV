@@ -1,6 +1,6 @@
 # Lab 3 team scripts
 
-For Saturday's Car C session use the [Track 1 execution guide](../lab4/guide/README.md).
+For Saturday's Car C session use the [Track 1 execution guide](../exec_guide/README.md).
 It covers changes since `fcf5cd4`, the manual first-turn test and staged runs.
 
 Run them from your clone of AutoSDV, in a terminal where direnv has loaded the
@@ -314,7 +314,7 @@ you need the original message streams.
 ### Timed NDT test
 
 For a position-based test at 6145, follow the
-[manual entry procedure](../lab4/guide/README.md#3-repeat-with-the-first-turn-ndt-test).
+[manual entry procedure](../exec_guide/README.md#3-repeat-with-the-first-turn-ndt-test).
 It keeps the matcher running and checks fixes near inbound 31024 before resuming fusion.
 
 Use the RC transmitter in manual mode on a clear course. Stop the normal

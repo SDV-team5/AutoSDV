@@ -16,12 +16,11 @@ mounting issue before testing the turn.
 
 ## 1. Prepare the car
 
-From the updated AutoSDV checkout, run this in **each terminal**. Adjust
-the first line if the car's clone is elsewhere. Source the workspace built
-on that machine. The parent folder containing the bags has no setup script.
+Open **each terminal** inside the updated AutoSDV checkout. Run these
+commands to move to the repository root and load the local build.
 
 ```bash
-cd ~/lab4_final/AutoSDV
+cd "$(git rev-parse --show-toplevel)"
 source install/setup.bash
 git log -1 --oneline
 ```
@@ -38,7 +37,7 @@ lab3/track1.sh ndt-test --help
 If the import fails, build the updated package in the configured AutoSDV
 build environment and source the result again in every terminal. A symlink
 install passing the import already has the change. A fresh clone needs the
-[normal workspace setup](../../README.md) first.
+[normal workspace setup](../README.md) first.
 
 ```bash
 colcon build --packages-select autosdv_speed_limit --symlink-install
@@ -158,7 +157,7 @@ Compare `/localization/pose_estimator/pose_with_covariance` with
 `/localization/kinematic_state` and `/localization/twist_estimator/twist_with_covariance`.
 During HOLD, `/track1/ndt_test/status` should show HOLD and
 `/track1/ndt_test/correction` should be silent. Stop the recorder first
-as above. See the [measurements and simulation limits](../../lab3/track1/FIELD_REPORT.md#first-turn-localization-experiment).
+as above. See the [measurements and simulation limits](../lab3/track1/FIELD_REPORT.md#first-turn-localization-experiment).
 
 ## 4. Staged driving after normal localization is reliable
 
@@ -237,6 +236,6 @@ then crashed during shutdown. Check for old processes before relaunching.
   `--cuda` to the launcher on compatible hardware. Omit the serial flag.
   For ordinary stack replay use `lab3/replay.sh --track1 --map v3.1`
   instead. Keep replay isolated from any live stack.
-- The [timed NDT test](../../lab3/README.md#timed-ndt-test) still offers
+- The [timed NDT test](../lab3/README.md#timed-ndt-test) still offers
   `baseline`, `shadow` and `off` with `--after 10`. Entry uses the map
   instead of a timer. It accepts v3.1 and v3.2 only.
