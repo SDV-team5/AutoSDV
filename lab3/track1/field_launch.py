@@ -1,0 +1,89 @@
+"""Start Track 1 using launch.yaml and optional per-run overrides."""
+import argparse
+import os
+from pathlib import Path
+import shlex
+import subprocess
+import sys
+import tempfile
+
+import yaml
+
+from field_config import CARS, DEFAULT_CONFIG, POSE_SOURCES, ROOT, configured_map, load_config, select_car, select_serial
+from map_dir import map_directory
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser.add_argument('--config', type=Path, default=DEFAULT_CONFIG)
+    parser.add_argument('--car', choices=CARS)
+    parser.add_argument('--pose-source', choices=POSE_SOURCES, help='override the live NDT matcher')
+    parser.add_argument('--map', type=map_directory, help='map name or complete map folder')
+    parser.add_argument('--follow-line', action=argparse.BooleanOptionalAction)
+    parser.add_argument('--staged', action=argparse.BooleanOptionalAction)
+    parser.add_argument('--zed-serial', metavar='SN')
+    parser.add_argument('--dry-run', action='store_true', help='prepare and display settings without starting nodes')
+    args = parser.parse_args()
+    try:
+        cfg = load_config(args.config)
+        car = select_car(cfg, args.car)
+        pose_source = args.pose_source or cfg.pose_source
+        serial = select_serial(cfg, args.zed_serial)
+        folder = args.map or configured_map(cfg)
+        from autosdv_speed_limit.speed_limit import track1_ceiling
+        track1_ceiling(cfg.max_speed_mps)
+        from ament_index_python.packages import get_package_share_directory
+        component = Path('launch/components/autosdv_planning_component.launch.xml')
+        installed = Path(get_package_share_directory('autosdv_launch')) / component
+        if not any('motion_velocity_planner_obstacle_stop_module_param_path' in line
+                   and 'rc_corner_config_dir' in line for line in installed.read_text().splitlines()):
+            parser.error('Rebuild autosdv_launch and source install/setup.bash to load the Track 1 obstacle settings.')
+    except ImportError:
+        parser.error('Build autosdv_speed_limit and source install/setup.bash before using launch.sh.')
+    except (ValueError, OSError, LookupError, argparse.ArgumentTypeError) as exc:
+        parser.error(str(exc))
+
+    staged = cfg.staged if args.staged is None else args.staged
+    follow = cfg.follow_line if args.follow_line is None else args.follow_line
+    params = Path(tempfile.mkdtemp(prefix='track1-field.'))
+    tool = ROOT / 'lab3/track1.sh'
+    speed_file = params / ('track1_stages.yaml' if staged else 'track1_field.yaml')
+    slow = min(cfg.course_speed_mps, cfg.max_speed_mps)
+    print(f'Track 1 {car} | {folder} | ZED {serial or "auto"} | pose_source:={pose_source} | '
+          f'follow_line={follow} | staged={staged}\n'
+          f'Course {slow:g} m/s | run ceiling {cfg.max_speed_mps:g} m/s | '
+          f'obstacle clearance request {cfg.obstacle_stop_margin_m:g} m | {params}', flush=True)
+    try:
+        if staged:
+            print(f'Stage 4 average target {cfg.target_average_mps:g} m/s', flush=True)
+            if cfg.target_average_mps >= cfg.max_speed_mps:
+                print('The run ceiling leaves no room to reach the target average with a slowdown.', flush=True)
+            cmd = [tool, 'stages', '--config', args.config.resolve(), '--map', folder]
+            subprocess.run([*cmd, '--write-config', speed_file], check=True)
+            print('Staged mode holds zero. Run in another sourced terminal:', shlex.join(map(str, cmd)), flush=True)
+        else:
+            speed_file.write_text(yaml.safe_dump(dict(max_speed_kmh=slow*3.6)))
+        if follow:
+            subprocess.run([tool, 'prepare-line', folder, params/'map'], check=True)
+            folder = params/'map'
+        subprocess.run([sys.executable, ROOT/'lab3/track1/planning_params.py', folder/'track.yaml',
+                        params, '--obstacle-stop-margin', str(cfg.obstacle_stop_margin_m),
+                        *(['--follow-line'] if follow else [])], check=True)
+    except subprocess.CalledProcessError as exc:
+        raise SystemExit(exc.returncode)
+    os.environ.update(FIELD_CAR=car, FIELD_POSE_SOURCE=pose_source, FIELD_SPEED_CONFIG=str(speed_file))
+    if serial is not None:
+        os.environ['ZED_SERIAL'] = str(serial)
+    cmd = [str(ROOT/'lab3/run.sh'), '--map', str(folder),
+           f'lanelet2_map_loader_param_path:={params}/lanelet2_map_loader.param.yaml',
+           f'rc_path_config_dir:={params}', f'rc_corner_config_dir:={params}',
+           'centerline_goals:=true', 'use_sim_time:=false']
+    if args.dry_run:
+        print(f'Dry run | vehicle_id:={car} | speed_limit_config:={speed_file}')
+        print(shlex.join(cmd))
+        return
+    os.execv(cmd[0], cmd)
+
+
+if __name__ == '__main__':
+    main()

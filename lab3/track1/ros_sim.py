@@ -271,7 +271,7 @@ def drive(node, stack, rows, command_trace, planner_log, marked=None, plan_trace
                         gap = oy - BOX_SIZE/2 - max(py for _, py in body)
                     else:
                         gap = min(py for _, py in body) - (oy + BOX_SIZE/2)
-                    waiting = abs(ego[0]-ox) < .6 and 0 < gap < (1.0 if field else 6.5) and v < STOPPED
+                    waiting = abs(ego[0]-ox) < .6 and 0 < gap < (2.5 if field else 6.5) and v < STOPPED
                     stopped_since = (t if stopped_since is None else stopped_since) if waiting else None
                     if stopped_since is not None and t - stopped_since >= 2.0:
                         present = False

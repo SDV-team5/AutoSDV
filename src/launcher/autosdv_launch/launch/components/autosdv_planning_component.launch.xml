@@ -125,7 +125,7 @@
     <arg name="path_sampler_param_path" value="$(var motion_config_path)/path_sampler/path_sampler.param.yaml"/>
     <arg name="surround_obstacle_checker_param_path" value="$(var motion_config_path)/surround_obstacle_checker/surround_obstacle_checker.param.yaml"/>
     <arg name="motion_velocity_planner_param_path" value="$(var motion_config_path)/motion_velocity_planner/motion_velocity_planner.param.yaml"/>
-    <arg name="motion_velocity_planner_obstacle_stop_module_param_path" value="$(eval &quot;'$(find-pkg-share autosdv_launch)/config/planning_rc/obstacle_stop.param.yaml' if '$(var planning_profile)' == 'rc' else '$(var motion_config_path)/motion_velocity_planner/obstacle_stop.param.yaml'&quot;)"/>
+    <arg name="motion_velocity_planner_obstacle_stop_module_param_path" value="$(eval &quot;'$(var rc_corner_config_dir)' or ('$(find-pkg-share autosdv_launch)/config/planning_rc' if '$(var planning_profile)' == 'rc' else '$(var motion_config_path)/motion_velocity_planner')&quot;)/obstacle_stop.param.yaml"/>
     <arg name="motion_velocity_planner_obstacle_slow_down_module_param_path" value="$(eval &quot;'$(find-pkg-share autosdv_launch)/config/planning_rc/obstacle_slow_down.param.yaml' if '$(var planning_profile)' == 'rc' else '$(var motion_config_path)/motion_velocity_planner/obstacle_slow_down.param.yaml'&quot;)"/>
     <arg name="motion_velocity_planner_obstacle_cruise_module_param_path" value="$(var motion_config_path)/motion_velocity_planner/obstacle_cruise.param.yaml"/>
     <arg name="motion_velocity_planner_dynamic_obstacle_stop_module_param_path" value="$(var motion_config_path)/motion_velocity_planner/dynamic_obstacle_stop.param.yaml"/>

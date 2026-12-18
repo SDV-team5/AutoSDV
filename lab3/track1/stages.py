@@ -11,7 +11,8 @@ import yaml
 
 from autosdv_speed_limit.speed_limit import STAGE_REQUEST, TOPIC, SELECTED_TOPIC
 from map_dir import map_directory
-from stage_course import Course, Governor, MAX_SPEED, STATUS_TOPIC, STOPPED
+from stage_course import Course, Governor, STATUS_TOPIC, STOPPED
+from field_config import DEFAULT_CONFIG, configured_map, load_config
 
 
 def timestamp(stamp):
@@ -81,12 +82,13 @@ def run(node, course, governor):
     def send(value, event='sample'):
         msg = VelocityLimit()
         msg.stamp = node.get_clock().now().to_msg()
-        msg.sender, msg.max_velocity = course.key, float(value)
+        msg.sender, msg.max_velocity = governor.key, float(value)
         request.publish(msg)
         status.publish(String(data=json.dumps(dict(stamp=timestamp(msg.stamp), key=course.key,
             stage=governor.stage, through=governor.through, waiting=governor.waiting,
             phase=governor.phase, event=event, s=previous, limit_mps=value,
-            fast_hold_s=governor.best_hold))))
+            max_speed_mps=governor.max_speed, peak_mps=governor.peak,
+            target_average_mps=governor.target_average, average_mps=governor.average))))
 
     def set_route(s):
         nonlocal expected
@@ -112,7 +114,7 @@ def run(node, course, governor):
         if not started and (api.route_state != api.RouteState.UNSET or api.autonomous()):
             raise ValueError('clear route and leave Auto off before the first permission')
         default = latest.get('default')
-        if (default is None or default.sender != course.key or not -.05 <= t-timestamp(default.stamp) < .30
+        if (default is None or default.sender != governor.key or not -.05 <= t-timestamp(default.stamp) < .30
                 or node.count_publishers(TOPIC) != 1 or node.count_publishers(STAGE_REQUEST) != 1):
             raise ValueError('need one matching --staged launch and one stages terminal')
         selected = latest.get('selected')
@@ -171,8 +173,8 @@ def run(node, course, governor):
             if engaged and not auto:
                 raise RuntimeError('Auto control lost')
             engaged |= started and auto
-            if engaged and abs(v) > MAX_SPEED+1e-5:
-                raise RuntimeError('measured speed above the Stage 4 ceiling')
+            if engaged and abs(v) > min(governor.max_speed, 1. if s < course.gates[4] else 3.)+1e-5:
+                raise RuntimeError('measured speed above the configured run or segment ceiling')
             if engaged and abs(v) > course.limit(s)+.10:
                 if over_limit is None:
                     over_limit = t
@@ -207,7 +209,8 @@ def run(node, course, governor):
             if t-last_print > .75 and not prompted:
                 print(f'Stage {governor.stage} {governor.phase}  s={s:.2f}  wheel={v:.2f}  '
                       f'cap={limit:.3f}  selected={latest["selected"].max_velocity:.3f} m/s  '
-                      f'best hold={governor.best_hold:.2f} s', flush=True)
+                      f'Stage 4 peak={governor.peak:.3f} avg={governor.average:.3f} '
+                      f'target={governor.target_average:.2f} m/s', flush=True)
                 last_print = t
             send(limit, event)
     finally:
@@ -217,20 +220,25 @@ def run(node, course, governor):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--map', type=map_directory, required=True)
-    parser.add_argument('--from-stage', type=int, choices=range(1, 5), default=1)
-    parser.add_argument('--through', type=int, choices=range(1, 5), default=4)
+    parser.add_argument('--config', type=Path, default=DEFAULT_CONFIG)
+    parser.add_argument('--map', type=map_directory)
+    parser.add_argument('--from-stage', type=int, choices=range(1, 5))
+    parser.add_argument('--through', type=int, choices=range(1, 5))
     parser.add_argument('--write-config', type=Path, help=argparse.SUPPRESS)
     args = parser.parse_args()
     try:
-        course = Course(args.map)
-        governor = Governor(course, args.from_stage, args.through)
-    except ValueError as exc:
+        cfg = load_config(args.config)
+        course = Course(args.map or configured_map(cfg))
+        governor = Governor(course, args.from_stage or cfg.from_stage, args.through or cfg.through,
+                            cfg.max_speed_mps, cfg.course_speed_mps, cfg.target_average_mps)
+    except (ValueError, argparse.ArgumentTypeError) as exc:
         parser.error(str(exc))
     if args.write_config:
         with args.write_config.open('x') as f:
-            yaml.safe_dump(dict(max_speed_kmh=1.8, track1_stage_key=course.key), f)
+            yaml.safe_dump(dict(max_speed_kmh=governor.slow*3.6, track1_stage_key=governor.key,
+                                max_speed_mps=governor.max_speed), f)
         return
+    print(f'Stages {governor.stage} to {governor.through} | {governor.key} | ceiling {governor.max_speed:g} m/s')
     if not sys.stdin.isatty():
         parser.error('use an interactive terminal for permission')
     import rclpy

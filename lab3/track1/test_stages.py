@@ -8,6 +8,7 @@ import yaml
 
 from autosdv_speed_limit.speed_limit import staged_limit
 from benchmark import grade
+from challenge import peak_points, turn_points
 from map_dir import map_directory
 from marked_bench import road_chain
 from stage_course import Course, Governor, MAX_SPEED
@@ -87,7 +88,7 @@ def test_gate_and_expiring_heartbeat(course):
         assert staged_limit(*args) == 0.
 
 
-def test_stage4_bump_hold_and_early_braking(course):
+def test_stage4_bump_peak_and_early_braking(course):
     g = Governor(course, 4, 4)
     for t in (0., .75):
         assert g.step(t, course.gates[4]-1., 0.) == 0.
@@ -95,12 +96,14 @@ def test_stage4_bump_hold_and_early_braking(course):
     assert g.step(1., course.gates[4], .69) == 1.
     assert g.step(9.6, course.bump, 1.) == 1.
     assert g.phase == 'bump'
+    highest = 0.
     for i in range(75):
         v = min(1.98, 1.+i*.04)
         cap = g.step(10.5+i*.05, course.fast+i*.09, v)
+        highest = max(highest, cap)
         assert 0 < cap <= MAX_SPEED
-    assert g.best_hold >= 1.
-    assert g.step(15., course.brake_end-.25, 1.) <= .5
+    assert g.peak == 1.98 and highest == MAX_SPEED and cap < highest
+    assert g.step(15., course.brake_end-.25, 1.) <= course.limit(course.brake_end)
     assert g.phase == 'brake'
 
 
@@ -119,7 +122,7 @@ def test_stationary_spin_and_stale_input():
 
 def test_benchmark_uses_measured_speed_and_continuous_permission(course):
     # A constant 1 m/s to the bump, 2 m/s over a short section, then a stop.
-    v = np.repeat([0., 1., 2., .5], [21, 220, 50, 600])
+    v = np.repeat([0., 1., 2., .5], [21, 220, 121, 600])
     t = np.arange(len(v))*.05
     s = course.gates[4]-1.15+np.cumsum(v)*.05
     v[s >= course.finish] = 0.
@@ -129,11 +132,98 @@ def test_benchmark_uses_measured_speed_and_continuous_permission(course):
     grant = [dict(stamp=.95, stage=4, key=course.key, event='permission')]
     result = grade(course, poses, wheel, grant)
     assert result['passed'] and result['approach_avg_mps'] == pytest.approx(1.)
-    assert result['hold_at_2_mps_s'] == pytest.approx(2.45)
+    assert result['peak_points_of_10'] == 6. and result['estimated_points_of_15'] == 11.
     assert not grade(course, poses, wheel, [])['passed']
     bad = wheel.copy()
     bad[245, 1] = 2.12
     assert not grade(course, poses, bad, grant)['checks']['speed_ceiling']
-    bad[240:291:15, 1] = 1.7
-    assert not grade(course, poses, bad, grant)['checks']['fast_hold']
+    one = wheel.copy()
+    one[one[:, 1] == 2., 1] = 1.99
+    one[245, 1] = 2.
+    assert grade(course, poses, one, grant)['passed']
+    one[245, 1] = 1.999
+    assert grade(course, poses, one, grant)['peak_points_of_10'] == 0.
+    lower_cap = [dict(grant[0], max_speed_mps=1.9)]
+    assert not grade(course, poses, wheel, lower_cap)['checks']['speed_ceiling']
+    slow = poses.copy()
+    slow[:, 0] = np.where(t > 16, 16+2*(t-16), t)
+    slow_wheel = np.c_[slow[:, 0], v]
+    result = grade(course, slow, slow_wheel, grant)
+    assert result['approach_avg_mps'] == pytest.approx(1.)
+    assert result['full_avg_mps'] < 1. and result['estimated_points_of_15'] == 0.
     assert not grade(course, poses, np.delete(wheel, slice(50, 66), axis=0), grant)['checks']['coverage']
+
+
+def test_v2_scores():
+    assert [peak_points(1., v) for v in (1.999, 2., 2.5, 3.)] == [0., 6., 8., 10.]
+    assert peak_points(.999, 3.) == 0.
+    assert [turn_points(t, True) for t in (49, 50, 60, 90, 150, 170)] == [20, 20, 18, 12, 0, 0]
+    assert turn_points(40, False) == 0
+
+
+def test_run_ceiling_applies_before_and_after_bump(course):
+    g = Governor(course, 4, 4, max_speed=.4)
+    assert g.key != Governor(course, 4, 4).key
+    g.waiting = None
+    for i, s in enumerate(np.arange(course.gates[4]-1., course.finish, .05)):
+        assert 0 <= g.step(i*.05, s, .4) <= .4
+    assert staged_limit(.5, .01, .01, 1, .4) == 0.
+    assert staged_limit(2.1, .01, .01, 1, 2.2) == 2.1
+    assert staged_limit(2.3, .01, .01, 1, 2.2) == 0.
+
+
+def test_time_budget_never_raises_a_lane_limit(course):
+    g = Governor(course, 4, 4, target_average=1.05)
+    g.waiting = None
+    g.step(0., course.gates[4], .69)
+    assert g.step(10., course.bump, 1.) == 1.
+    assert g.step(17., course.brake_end, .5) == .5
+    assert .5 < g.step(20., course.brake_end, .5) < course.limit(course.brake_end)
+    assert g.step(30., course.brake_end, .5) < course.limit(course.brake_end)
+    assert g.time_left < 0
+    assert Governor(course, 4, 4, target_average=1.1).key != g.key
+
+
+def test_v2_bag_one_peak_sample_and_recorded_settings(tmp_path, course):
+    rosbag = pytest.importorskip('rosbag2_py')
+    import json
+    from rclpy.serialization import serialize_message
+    from autoware_vehicle_msgs.msg import VelocityReport
+    from nav_msgs.msg import Odometry
+    from std_msgs.msg import String
+    from benchmark import ODOM, STATUS_TOPIC, WHEEL, read_bag
+
+    path = tmp_path/'one_peak'
+    writer = rosbag.SequentialWriter()
+    writer.open(rosbag.StorageOptions(uri=str(path), storage_id='sqlite3'), rosbag.ConverterOptions('', ''))
+    for name, typ in [(ODOM, 'nav_msgs/msg/Odometry'), (WHEEL, 'autoware_vehicle_msgs/msg/VelocityReport'),
+                      (STATUS_TOPIC, 'std_msgs/msg/String')]:
+        writer.create_topic(rosbag.TopicMetadata(name=name, type=typ, serialization_format='cdr'))
+    s = course.gates[4]-1.15
+    for i in range(600):
+        stamp = 100_000_000_000+i*50_000_000
+        if i < 21 or s >= course.finish:
+            v = 0.
+        elif i < 241:
+            v = 1.
+        else:
+            v = 1.97 if i < 362 else .5
+        if i == 270:
+            v = 2.
+        if i == 19:
+            event = dict(stamp=stamp/1e9, key=course.key, event='permission', stage=4,
+                         max_speed_mps=2.1, target_average_mps=1.1)
+            writer.write(STATUS_TOPIC, serialize_message(String(data=json.dumps(event))), stamp)
+        s = min(course.finish, s+.05*v)
+        odom = Odometry()
+        odom.header.frame_id = 'map'
+        odom.header.stamp.sec, odom.header.stamp.nanosec = divmod(stamp, 10**9)
+        pos = odom.pose.pose.position
+        pos.x, pos.y, pos.z, _ = course.pose(s)
+        wheel = VelocityReport(header=odom.header, longitudinal_velocity=v)
+        writer.write(ODOM, serialize_message(odom), stamp)
+        writer.write(WHEEL, serialize_message(wheel), stamp)
+    del writer
+    result = read_bag(path, course)
+    assert result['passed'] and result['peak_points_of_10'] == 6.
+    assert result['max_speed_mps'] == 2.1 and result['target_average_mps'] == 1.1

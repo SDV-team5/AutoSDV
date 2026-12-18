@@ -7,8 +7,9 @@ import numpy as np
 import yaml
 
 from map_dir import map_directory
+from challenge import peak_points
 from stage_course import APPROACH, BUMP_HALF, Course, MAX_SPEED, STATUS_TOPIC, STOPPED
-from autosdv_speed_limit.speed_limit import SELECTED_TOPIC, TOPIC
+from autosdv_speed_limit.speed_limit import SELECTED_TOPIC, TOPIC, track1_ceiling
 
 ODOM = '/localization/kinematic_state'
 WHEEL = '/vehicle/status/velocity_status'
@@ -52,9 +53,14 @@ def grade(course, poses, wheels, events):
     if bump <= entry:
         raise ValueError('bump precedes stage entry')
     sw = np.interp(tw, t, s)
-    grants = [e['stamp'] for e in events if e.get('event') == 'permission' and e.get('stage') == 4
+    grants = [e for e in events if e.get('event') == 'permission' and e.get('stage') == 4
               and e.get('key') == course.key]
-    grant = grants[0] if len(grants) == 1 else None
+    grant = grants[0]['stamp'] if len(grants) == 1 else None
+    # Preserve the settings used on the car even if launch.yaml changes after recording.
+    ceiling = track1_ceiling(grants[0].get('max_speed_mps', MAX_SPEED)) if grant is not None else MAX_SPEED
+    target = grants[0].get('target_average_mps') if grant is not None else None
+    if target is not None and (type(target) not in (int, float) or not 1. <= target <= 3.):
+        raise ValueError('invalid average target in permission')
     before = min(grant, entry) if grant is not None else entry
     initial = (tw >= t[0]) & (tw <= before) & (sw < start-.36) & (sw >= start-2.5)
     stops = np.flatnonzero(initial & (v < STOPPED))
@@ -85,28 +91,36 @@ def grade(course, poses, wheels, events):
                 np.diff(part).max() <= GAP)
     leg = course.bump-start
     average = leg/(bump-entry)
-    sustained = hold(tw, high & (v >= MAX_SPEED-.05) & (v <= MAX_SPEED+1e-5))
+    full_avg = float((sw[ends[0]]-start)/(end-entry))
     peak = float(v[active].max())
+    points = peak_points(full_avg, peak)
     checks = dict(
         coverage=continuous(t) and continuous(tw),
         pose_consistency=len(ss) > 2 and error[section].max() <= .32 and
-            np.all(np.abs(np.diff(ss)) <= .10+2.3*np.diff(ts)) and np.all(np.diff(ss) >= -.08),
+            np.all(np.abs(np.diff(ss)) <= .10+(ceiling+.30)*np.diff(ts)) and np.all(np.diff(ss) >= -.08),
         stopped_before_start=pre >= .5,
         permission=grant is not None and len(stops) > 0 and 0 <= grant-tw[stops[-1]] <= GAP and
-            grant < entry and all(e.get('key') == course.key for e in events),
-        approach_average=abs(average-APPROACH) <= .10,
+            grant < entry and all(e.get('key') == course.key and
+                                  e.get('max_speed_mps', ceiling) == ceiling for e in events),
+        segment_average=full_avg >= 1.,
         bump_steady=np.max(abs(v[at_bump]-APPROACH)) <= .05,
-        speed_ceiling=peak <= MAX_SPEED+1e-5,
-        fast_hold=sustained >= 1.,
+        speed_ceiling=peak <= ceiling+1e-5,
+        peak_earns_points=points > 0.,
+        slowed_down=v[tail].min() < v[high].max() and v[tail].max() <= course.limit(course.finish)+.05,
         lane_limits=all(v[i] <= course.limit(sw[i])+.05 for i in np.flatnonzero(active)),
         stopped_at_goal=hold(tw, final & (tw <= end+.75)) >= .5)
     checks = {key: bool(value) for key, value in checks.items()}
+    evidence = checks['coverage'] and checks['pose_consistency']
+    slowdown = 5 if checks['segment_average'] and checks['slowed_down'] else 0
     return dict(passed=all(checks.values()), checks=checks, approach_m=float(leg),
                 approach_s=bump-entry, approach_avg_mps=average, peak_mps=peak,
                 bump_range_mps=[float(v[at_bump].min()), float(v[at_bump].max())],
-                hold_at_2_mps_s=sustained, pre_start_hold_s=pre,
+                max_speed_mps=ceiling, peak_points_of_10=points if evidence else None,
+                slowdown_points_of_5=slowdown if evidence else None,
+                estimated_points_of_15=points+slowdown if evidence else None, pre_start_hold_s=pre,
                 finish_error_m=float(sw[ends[0]]-course.finish),
-                full_avg_mps=float((sw[ends[0]]-start)/(end-entry)), elapsed_s=float(end-entry),
+                full_avg_mps=full_avg, average_margin_mps=full_avg-1., elapsed_s=float(end-entry),
+                target_average_mps=target, met_target=full_avg >= target if target is not None else None,
                 permissions=[e.get('stage') for e in events if e.get('event') == 'permission'])
 
 

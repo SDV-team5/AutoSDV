@@ -78,8 +78,10 @@ def test_live_launcher_uses_marked_geometry_and_lab3_car_settings(tmp_path):
     staged = arguments('launch.sh', '--map', 'v3.2', '--staged', '--follow-line')
     cfg = Path(staged['speed_limit_config'])
     assert cfg.name == 'track1_stages.yaml'
-    from stage_course import map_key
-    assert yaml.safe_load(cfg.read_text())['track1_stage_key'] == map_key(ros_sim.map_directory('v3.2'))
+    from stage_course import Course, Governor
+    settings = yaml.safe_load(cfg.read_text())
+    assert settings['track1_stage_key'] == Governor(Course(ros_sim.map_directory('v3.2')), 1, 4).key
+    assert settings['max_speed_mps'] == 2.
     with pytest.raises(subprocess.CalledProcessError):
         arguments('launch.sh', '--staged', '--map', 'v3.0')
     env['FIELD_CAR'] = 'car_b'
@@ -93,6 +95,8 @@ def test_live_launcher_uses_marked_geometry_and_lab3_car_settings(tmp_path):
     for path in geometry.glob('*.param.yaml'):
         assert params(field_params / path.name) == params(path)
     assert params(loader)['center_line_resolution'] == track['center_line_resolution_m']
+    stop = params(geometry / 'obstacle_stop.param.yaml')['obstacle_stop']['stop_planning']
+    assert stop['stop_margin'] == stop['terminal_stop_margin'] == stop['min_behavior_stop_margin'] == .65
     assert params(loader)['use_waypoints'] is False
     behavior = params(geometry / 'behavior_path_planner.param.yaml')
     assert behavior['forward_path_length'] == track['forward_path_length_m']
@@ -579,11 +583,12 @@ def test_single_round(trace):
     assert all(assess(trace)['checks'].values())
 
 
-def test_speed_peak_alone_is_insufficient(trace):
+def test_speed_peak_needs_no_hold(trace):
     rows = trace.copy()
     peaks = np.flatnonzero(rows[:, 4] > 2.9)
     rows[peaks[1:], 4] = 2.8
-    assert not assess(rows)['checks']['bump_and_speed_hold']
+    result = assess(rows)
+    assert result['checks']['bump_and_peak'] and result['peak_points_of_10'] > 9.
 
 
 def test_uturn_body_leaves_box(trace):

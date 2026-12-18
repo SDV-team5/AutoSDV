@@ -3,13 +3,13 @@ import argparse
 from pathlib import Path
 
 
-def map_directory(value):
+def map_directory(value, base=Path('.')):
     names = {'draft': 'marked-draft', 'v2.1': 'v2.1', 'v2.1-trial': 'v2.1-trial',
              'v2.2': 'v2.2', 'v3.0': 'v3.0', 'v3.1': 'v3.1', 'v3.2': 'v3.2'}
     if value in names:
         path = Path(__file__).resolve().parents[1] / 'maps' / ('track1-' + names[value])
     else:
-        path = Path(value).expanduser().resolve()
+        path = (base / Path(value).expanduser()).resolve()
     for name in ('pointcloud_map.pcd', 'lanelet2_map.osm', 'map_projector_info.yaml', 'track.yaml'):
         try:
             with (path / name).open('rb') as file:

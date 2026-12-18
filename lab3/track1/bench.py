@@ -6,11 +6,12 @@ import math
 from pathlib import Path
 
 import numpy as np
-import yaml
 
 from autosdv_waypoint_lab.kinematic_bench import BenchParams, run
 from autosdv_waypoint_lab.reference.path_tracker import PathTracker
 from autosdv_waypoint_lab.tracker_api import VehicleGeometry
+from challenge import MIN_OBSTACLE_GAP, peak_points, turn_points
+from field_config import load_config
 from course import (BOX_SIZE, BOX_X, BOX_Y, BUMP_X, END, FRONT, HALF_WIDTH, PARK_BOX,
                     PARK_GOAL, REAR, SPEED_START, TURN_BOX, bench_path, write_map)
 
@@ -39,9 +40,7 @@ class MissionTracker(PathTracker):
     def __init__(self, vehicle, keep_obstacle):
         super().__init__({}, vehicle)
         self.keep_obstacle = keep_obstacle
-        rc = Path(__file__).resolve().parents[2] / 'src/launcher/autosdv_launch/config/planning_rc'
-        params = yaml.safe_load((rc / 'obstacle_stop.param.yaml').read_text())['/**']['ros__parameters']
-        self.stop_margin = float(params['obstacle_stop']['stop_planning']['stop_margin'])
+        self.stop_margin = load_config().obstacle_stop_margin_m
         self.reset()
 
     def reset(self):
@@ -99,9 +98,10 @@ def assess(rows):
     entry = np.flatnonzero((y[:-1] < TURN_BOX[2]) & (y[1:] >= TURN_BOX[2]) & (abs(x[1:] - 24.) < 0.5))
     exit_ = np.flatnonzero((y[:-1] >= TURN_BOX[2]) & (y[1:] < TURN_BOX[2]) & (abs(x[1:] - BOX_X) < 0.5))
     turn_margin = None
-    heading_change = None
+    heading_change = turn_s = None
     if len(entry) and len(exit_) and entry[0] < exit_[0]:
         a, b = entry[0]+1, exit_[0]+1
+        turn_s = float(t[b]-t[a])
         # The body straddles the entry edge while crossing the gate. Check all
         # four box edges during the turn and the other three during crossings.
         margins = []
@@ -123,8 +123,12 @@ def assess(rows):
     # The first three segments end before entry to the westbound speed straight.
     west = (np.abs(y-END[1]) < 0.5) & (np.cos(yaw) < -0.95) & (x <= SPEED_START[0] + 0.02)
     bump = west & (abs(x-BUMP_X) <= 0.25)
-    fast = west & (x < BUMP_X - 0.25)
-    fast_hold = longest_hold(t, fast & (speed >= 2.95) & (speed <= 3.01))
+    segment = np.flatnonzero(west)
+    full_avg = peak = None
+    if len(segment) > 1 and t[segment[-1]] > t[segment[0]]:
+        a, b = segment[[0, -1]]
+        full_avg = float((x[a]-x[b])/(t[b]-t[a]))
+        peak = float(max(speed[segment]))
     slow_leg = west & (x >= BUMP_X)
     # Use elapsed time over the first 10 m (rather than the mean of waypoint targets).
     slow_indices = np.flatnonzero(slow_leg)
@@ -146,16 +150,18 @@ def assess(rows):
         'continuous_odometry': timely,
         'park_wait_and_depart': dwell >= DWELL-0.1 and approached and departed,
         'uturn_in_box': turn_margin is not None and turn_margin >= 0 and heading_change >= 165,
-        'stop_wait_and_continue': gap is not None and gap > 0 and waited >= 1.8 and bool(cleared),
+        'stop_wait_and_continue': gap is not None and gap >= MIN_OBSTACLE_GAP and waited >= 1.8 and bool(cleared),
         'speed_cap_segments_1_to_3': pre_max is not None and pre_max <= 1.01,
-        'bump_and_speed_hold': avg is not None and abs(avg-1.) <= .1 and bump_error is not None
-                               and bump_error <= .05 and fast_hold >= 1.0 and max(speed) <= 3.01,
+        'bump_and_peak': bump_error is not None and bump_error <= .05
+                         and peak_points(full_avg, peak) > 0 and peak <= 3.00001,
         'finish_stopped': stop_error <= .3 and speed[-1] < STOPPED,
     }
     return dict(checks=checks, parking_s=dwell, uturn_margin_m=turn_margin,
                 uturn_heading_deg=heading_change, obstacle_gap_m=gap, obstacle_wait_s=waited,
-                slow_leg_avg_mps=avg, bump_max_error_mps=bump_error, fast_hold_s=fast_hold,
-                peak_mps=float(max(speed)), final_error_m=stop_error, elapsed_s=float(t[-1]-t[0]))
+                uturn_s=turn_s, uturn_points_of_20=turn_points(turn_s, checks['uturn_in_box']),
+                slow_leg_avg_mps=avg, bump_max_error_mps=bump_error, full_avg_mps=full_avg,
+                peak_mps=peak, peak_points_of_10=peak_points(full_avg, peak),
+                final_error_m=stop_error, elapsed_s=float(t[-1]-t[0]))
 
 
 def main():
@@ -177,7 +183,7 @@ def main():
                   keep_obstacle=args.keep_obstacle, seed=args.seed, pose_noise_m=args.pose_noise)
     if args.keep_obstacle:
         ok = (not result.finished and tracker.obstacle_present and report['obstacle_wait_s'] >= 2.
-              and report['obstacle_gap_m'] > 0 and result.speed[-1] < STOPPED)
+              and report['obstacle_gap_m'] >= MIN_OBSTACLE_GAP and result.speed[-1] < STOPPED)
     else:
         ok = result.finished and all(report['checks'].values())
     report['passed'] = bool(ok and result.faults == 0)

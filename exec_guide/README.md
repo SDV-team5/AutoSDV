@@ -6,10 +6,18 @@ the same camera, start, speed and door positions for both passes. Save a
 separate bag for each. If stationary heading spins, resolve the IMU or
 mounting issue before testing the turn.
 
+Edit [launch.yaml](../launch.yaml) at the repository root for the car,
+map, mode, stage range, NDT, ZED and speed settings. Each setting lists its
+valid choices. For this chassis keep **`car: car_c`**, even on computer B.
+The Stage 4 ceiling is **2.0 m/s** and the whole-section target is
+**1.05 m/s**. The target leaves a 5% margin over the scoring threshold
+when achieved. See [the v2 checks](#5-final-challenge-v2).
+
 | Changes since `fcf5cd4` | What to select |
 |---|---|
 | v3.1 and v3.2 move the second parking stop 16 cm away from the wall and smooth the first left turn. | `--map v3.1` for the counterclockwise elevator loop or `--map v3.2` for clockwise. Bare `./launch.sh` still selects the draft. |
 | ZED camera and its built-in IMU can be selected together. | `--zed-serial "$SN"` in the live launcher and monitor. Keep `car_c` even on computer B. |
+| The live launcher and manual NDT test share a matcher selection. | Set `pose_source: ndt` for Autoware CPU or `pose_source: cuda_ndt` for CUDA (default). |
 | A new manual test withholds NDT only at the first turn. | `lab3/track1.sh ndt-test --mode entry --map v3.1`. Always spell out the mode. Omitting it requests timed NDT shutdown. |
 | One route can cover multiple stages with Enter at each stop. | Pair `./launch.sh --staged` with one `lab3/track1.sh stages` terminal. Without `--staged` the field cap remains 0.50 m/s. |
 | Recorders include diagnostics. The Track 1 recorder includes stage permissions and speed limits too. | Use `lab3/record_track1.sh` for these tests. Use `benchmark` for a recorded Stage 4 attempt. |
@@ -25,29 +33,99 @@ source install/setup.bash
 git log -1 --oneline
 ```
 
-For an existing build of `fcf5cd4` there are **no new submodule pins**.
-The map, ZED selector and manual test run from the checkout. Check the
-installed staged speed node once, before starting any launchers.
+There are **no new submodule pins** since `fcf5cd4`. Check the speed
+publisher and installed obstacle planner launch before driving. This
+command prepares the temporary files without starting ROS nodes.
 
 ```bash
-python3 -c 'from autosdv_speed_limit.speed_limit import staged_limit'
-lab3/track1.sh ndt-test --help
+./launch.sh --dry-run --map v3.1 --follow-line --staged
 ```
 
-If the import fails, build the updated package in the configured AutoSDV
-build environment and source the result again in every terminal. A symlink
-install passing the import already has the change. A fresh clone needs the
+If the dry run reports an outdated install, build the two changed packages
+in the configured AutoSDV environment and source the result again in every
+terminal. A symlink install passing the check already has the changes.
+A fresh clone needs the
 [normal workspace setup](../README.md) first.
 
 ```bash
-colcon build --packages-select autosdv_speed_limit --symlink-install
+colcon build --packages-select autosdv_speed_limit autosdv_launch --symlink-install
 source install/setup.bash
-python3 -c 'from autosdv_speed_limit.speed_limit import staged_limit'
+./launch.sh --dry-run --map v3.1 --follow-line --staged
 ```
 
 Record the commit from `git log` with each bag. The new staged map keys
 are `track1-4ce771a8569c45a8f626` for v3.1 and `track1-1d0500a546958475f62c`
 for v3.2. These keys change if any of the four source map files change.
+The staged sender also includes the ceiling, course speed and average target.
+
+### Selecting a run
+
+The checked-in defaults leave plain `./launch.sh` on the draft, at 0.50 m/s
+without stage prompts. For the Saturday staged run set `map: v3.1`,
+`follow_line: true` and `staged: true` in the YAML, or use the explicit
+commands in section 4. Set `from_stage: 4` and `through: 4` for a speed-only
+attempt. With a staged YAML, the two commands are `./launch.sh` in A and
+`lab3/track1.sh stages` in D. Leave the recorder and monitor running.
+
+- Command-line flags override the file. Use `--car car_b` only for a
+  physical B chassis. Unset any conflicting `FIELD_CAR`. The manual
+  NDT test reads the same car and ZED settings. Specify its map explicitly.
+- A separate copy works with `--config FILE` in both launch and stages.
+  The launcher prints the matching terminal command. Restart both after
+  edits. Use `--no-follow-line` and `--no-staged` to override true settings.
+
+### Choosing the NDT matcher
+
+Set `pose_source` in `launch.yaml` or use `--pose-source` on the launcher
+for one run. Confirm the printed `pose_source:=ndt` or `pose_source:=cuda_ndt`
+before driving. These checks leave the car idle.
+
+```bash
+./launch.sh --map v3.1 --follow-line --staged --pose-source ndt --dry-run
+./launch.sh --map v3.1 --follow-line --staged --pose-source cuda_ndt --dry-run
+```
+
+The dry run checks settings only. In the sourced car terminal, confirm
+the chosen matcher is installed. CPU needs `autoware_ndt_scan_matcher`.
+CUDA needs both `cuda_ndt_matcher` and `cuda_ndt_matcher_launch`.
+
+```bash
+# CPU
+ros2 pkg prefix autoware_ndt_scan_matcher
+# CUDA
+ros2 pkg prefix cuda_ndt_matcher
+ros2 pkg prefix cuda_ndt_matcher_launch
+```
+
+To compare matchers, repeat the manual baseline in section 2 with
+`--pose-source ndt` and then `--pose-source cuda_ndt` on the `ndt-test`
+command. Restart between runs and save distinct bags. Keep the same
+matcher for the baseline and entry pair in sections 2 and 3. Both use the
+same indoor parameters. Changing matcher does not recalibrate the ZED IMU.
+Mapping uses neither matcher.
+
+### Recording a fresh Car C map
+
+Stop all other stacks first. **Mapping is pinned to Car C** independently
+of the field config. The recorder subscribes to active topics and cannot
+select or verify the physical chassis. With the car under manual RC control,
+start terminal A and verify the printed `vehicle_id:=car_c`. If a specific
+camera was verified, append `--zed-serial "$SN"` to the mapping command.
+
+```bash
+# A
+lab3/mapping.sh
+```
+
+```bash
+# B, once the sensors are publishing
+lab3/record_map.sh
+```
+
+Keep the car still for the initial IMU samples. Check the opened camera
+serial and the LiDAR and IMU streams. Stop B with Ctrl+C before stopping A.
+The new bag is under `lab3/bags/`. Check its topics with `ros2 bag info`
+before leaving the site. A new scan can have a different map origin.
 
 ## 2. Baseline with the physical car under RC control
 
@@ -189,6 +267,15 @@ a zero speed request until permission. In **terminal D** run one command.
 lab3/track1.sh stages --map v3.1 --from-stage 1 --through 4
 ```
 
+**For Stage 4 alone**, use the same A, B and C commands. Start the rear
+axle about 1.15 m before 2385, near **(−19.90, 25.41)** with heading
+**+26°** from map +X on both v3 maps. Initialize at the actual pose.
+Use only this command in D, with no other stages terminal open.
+
+```bash
+lab3/track1.sh stages --map v3.1 --from-stage 4 --through 4
+```
+
 - To finish after the elevator loop, use `--through 2`. To run only that
   stage, use `--from-stage 2 --through 2` with the rear axle 0.4–2.4 m
   before 2424. The same offset applies before 2385 for a Stage 4 only run.
@@ -201,10 +288,10 @@ lab3/track1.sh stages --map v3.1 --from-stage 1 --through 4
   selected speed, or mismatched launch and stage maps. Use the same checkout
   and map for all commands, including grading. On a fault take manual
   control and stop. The terminal only requests a speed limit.
-- Stage 4 runs from 2385 into 2417. The rehearsal targets a 1 m/s average
-  to the bump, steady speed over it, then 1.95–2.00 m/s for at least one
-  second after the bump in 2410. The ceiling is **2 m/s**. The 3 m/s
-  challenge and a new real-car PID tune are outside this rehearsal.
+- Stage 4 runs from 2385 into 2417. The request stays at 1 m/s over
+  the bump, rises on 2410 and drops before the 2 km/h lanelet 2417.
+  Monitor the measured peak and running average in D. The speed publisher
+  caps requests. The car can still overshoot. Take manual control on a fault.
 
 Keep recording at least one second after the final stop. Stop B first.
 For a bag containing Stage 4, in the same B shell run the following.
@@ -214,7 +301,9 @@ ros2 bag info "$BAG"
 lab3/track1.sh benchmark --map v3.1 "$BAG" --out "$BAG-stage4.json"
 ```
 
-Read `passed`, `checks`, `stage4_peaks_mps` or `reason`. Missing permission
+Read `full_avg_mps`, `average_margin_mps`, `met_target`, `peak_mps` and
+`estimated_points_of_15`. Check `checks`, `stage4_peaks_mps` and `reason`
+for failures. The bag carries the run's ceiling and target. Missing permission
 or coverage fails grading. For v3.2 change every map argument and bag label.
 The older v3.1/v3.2 filenames stayed the same but their map hashes changed.
 
@@ -223,13 +312,35 @@ stopped 0.56 m short of its temporary goal and briefly reached 0.526 m/s
 with a 0.50 m/s cap. The mission planner returned the expected routes
 then crashed during shutdown. Check for old processes before relaunching.
 
+## 5. Final challenge v2
+
+| Challenge | What to verify |
+|---|---|
+| Parking | Decelerate, stop inside the marked bay, wait and continue. |
+| U-turn | Stay within 4 × 4 m. Up to 50 s gives 20 points. Each additional 10 s costs 2 points down to zero at 150 s. The simulation counts a started interval conservatively. Time the actual marks on site. |
+| Obstacle | Measure from the front of the car. The planner requests 0.65 m. Verify at least 0.50 m of actual clearance, then continued travel after removal. |
+| Speed | At least 1 m/s average across Stage 4 is required. The peak alone counts for up to 10 points. Below 2.0 earns zero peak points, exactly 2.0 earns 6, 2.5 earns 8 and 3.0 earns 10. Slowing down earns up to 5 more. |
+
+There is **no one-second peak hold**. With a 2.0 m/s ceiling, only a
+measured peak of exactly 2.0 can earn peak points within that ceiling.
+The rehearsal benchmark keeps the official 1 m/s minimum separate from
+our 1.05 m/s target. It measures from crossing into 2385 until the first
+measured stop near the inset goal in 2417. The approach-to-bump average
+is diagnostic. Check the physical timing marks against the map.
+
+**Allow for a narrow margin on the first run.** The [48 RC simulations](../lab3/track1/FIELD_REPORT.md#final-challenge-v2-rehearsal)
+averaged 1.010–1.019 m/s with measured peaks of 1.981–1.993 m/s.
+They cleared the official average but missed our 1.05 target and earned
+zero peak points. Keep the 2.0 m/s ceiling for the first trial. Inspect the
+bag's `average_margin_mps` and `peak_mps` before judging performance.
+The benchmark reports a failed peak check even when the average qualifies.
+
 ## Other launch options
 
 - The environment variable `ZED_SERIAL` also selects the live camera.
   A flag overrides it. To restore automatic selection run `unset ZED_SERIAL`
-  and omit the flag. A separate mapping session uses
-  `lab3/mapping.sh --zed-serial "$SN"` and `lab3/record_map.sh` in another
-  terminal. Both `record_map.sh` and `record_lap.sh` now include diagnostics.
+  and omit the flag with `zed_serial: null`. Both `record_map.sh` and
+  `record_lap.sh` include diagnostics.
 - Off the car, use `lab3/track1.sh ndt-test --map v3.1 --mode entry --replay`
   with `lab3/play_bag.sh "$BAG" --rate 0.5` in the shell holding the bag
   path. Initialize manually in RViz. Replay defaults to CPU NDT. Add

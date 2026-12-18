@@ -56,7 +56,7 @@ def write_behavior_params(defaults, out, forward_length):
     return path
 
 
-def write_cornering_params(config, out, enabled=True, follow_line=False):
+def write_cornering_params(config, out, enabled=True, follow_line=False, obstacle_stop_margin=.65):
     """Apply the corridor tuning to complete ROS parameter files, preserving other limits."""
     from ament_index_python.packages import get_package_share_directory
 
@@ -67,6 +67,7 @@ def write_cornering_params(config, out, enabled=True, follow_line=False):
         'behavior_path_planner': out / 'behavior_path_planner.param.yaml',
         'behavior_velocity_planner': lane / 'behavior_planning/behavior_velocity_planner/behavior_velocity_planner.param.yaml',
         'stop_line': lane / 'behavior_planning/behavior_velocity_planner/stop_line.param.yaml',
+        'obstacle_stop': config / 'planning_rc/obstacle_stop.param.yaml',
         'path_optimizer': out / 'path_optimizer.param.yaml',
         'velocity_smoother': out / 'velocity_smoother.param.yaml',
         'drivable_area_expansion': lane / 'behavior_planning/behavior_path_planner/drivable_area_expansion.param.yaml',
@@ -75,6 +76,11 @@ def write_cornering_params(config, out, enabled=True, follow_line=False):
         'vehicle_cmd_gate': upstream / 'control/vehicle_cmd_gate/vehicle_cmd_gate.param.yaml',
     }
     tuning = yaml.safe_load(Path(__file__).with_name('cornering.yaml').read_text()) if enabled else {}
+    if not .50 <= obstacle_stop_margin <= 2.:
+        raise ValueError('obstacle stop margin must be 0.50 to 2.0 m')
+    tuning['obstacle_stop'] = {
+        'obstacle_stop.stop_planning.'+name: obstacle_stop_margin
+        for name in ('stop_margin', 'terminal_stop_margin', 'min_behavior_stop_margin')}
     if follow_line:
         if not enabled:
             raise ValueError('follow-line requires the Track 1 cornering profile')
@@ -97,6 +103,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('track', type=Path, help='marked Track 1 track.yaml')
     parser.add_argument('out', type=Path, help='output directory for the parameter files')
+    parser.add_argument('--obstacle-stop-margin', type=float, default=.65)
     parser.add_argument('--follow-line', action='store_true', help='use the authored reference profile')
     args = parser.parse_args()
     config = Path(__file__).resolve().parents[2] / 'src/launcher/autosdv_launch/config'
@@ -108,7 +115,7 @@ def main():
     write_optimizer_params(rc / 'path_optimizer.param.yaml', args.out, track['optimizer_point_interval_m'])
     write_smoother_params(rc / 'velocity_smoother.param.yaml', args.out, track['dense_velocity_smoother_preview'])
     write_cornering_params(config, args.out, enabled=track.get('track1_cornering', False),
-                           follow_line=args.follow_line)
+                           follow_line=args.follow_line, obstacle_stop_margin=args.obstacle_stop_margin)
 
 
 if __name__ == '__main__':

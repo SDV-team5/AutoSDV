@@ -1,0 +1,47 @@
+# Track 1 field settings for ./launch.sh. Edit before starting the stack.
+# ./launch.sh --dry-run checks the selection. Restart both terminals after edits.
+# CLI flags override these settings. Use --config FILE for a separate copy.
+# Saturday's staged run uses map: v3.1, follow_line: true, staged: true.
+# The defaults below preserve the previous plain ./launch.sh behavior.
+
+# car_b or car_c, selected by the physical chassis and sensors, not the computer.
+# Computer B with chassis C needs car_c. lab3/mapping.sh always uses car_c.
+car: car_c
+
+# ndt (Autoware CPU) or cuda_ndt (GPU). Shared by ./launch.sh and live
+# ndt-test. Override once with --pose-source ndt or --pose-source cuda_ndt.
+# Replay defaults to CPU. Mapping records raw sensors without either matcher.
+pose_source: cuda_ndt
+
+# draft, v2.1, v2.1-trial, v2.2, v3.0, v3.1, v3.2 or a complete map folder
+# relative to this file or absolute. v3.1 turns counterclockwise, v3.2 clockwise.
+map: draft
+# true or false. Requires an authored Track 1 centerline and cornering profile.
+follow_line: false
+# true or false. true requires v3.1/v3.2 and a second "lab3/track1.sh stages"
+# terminal. Waits at zero for Enter. false uses ordinary RViz route selection.
+staged: false
+# Integers 1..4, from_stage <= through. Used by the stages terminal.
+from_stage: 1
+through: 4
+
+# null for automatic selection or a decimal serial number (1..2147483647).
+# --zed-serial takes precedence, followed by ZED_SERIAL, then this setting.
+# Applies to field launches and live ndt-test. Mapping has its own --zed-serial.
+zed_serial: null
+
+# m/s. Positive up to 1.0 for ordinary driving and staged sections 1 through 3.
+course_speed_mps: 0.50
+# m/s. Positive up to 3.0. Upper bound on requests for the entire run, including
+# Stage 4. Lower lane limits and the braking profile still apply. The v3 fast
+# lane is 8 km/h (2.22 m/s). A measured peak below 2.0 earns zero peak points.
+max_speed_mps: 2.0
+
+# m/s. Whole Stage 4 pacing target, 1.0..3.0. The official minimum is 1.0.
+# Aim 5% higher to allow for tracking errors. The run ceiling, bump, lane
+# speeds and final braking always win if this target is out of reach.
+target_average_mps: 1.05
+
+# Metres, 0.50..2.0. Target front clearance for a temporary obstacle.
+# The instructor requires at least 0.50 m of actual clearance.
+obstacle_stop_margin_m: 0.65

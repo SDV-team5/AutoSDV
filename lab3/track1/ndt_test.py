@@ -9,9 +9,10 @@ import tempfile
 import yaml
 
 from map_dir import map_directory
+from field_config import CARS, DEFAULT_CONFIG, POSE_SOURCES, load_config, select_car, select_serial
 from ndt_window import CORRECTION, TRIGGER
 from planning_params import write_map_loader_params
-from zed_serial import select as select_zed, serial_number
+from zed_serial import select as select_zed
 
 ROOT = Path(__file__).resolve().parents[2]
 CFG = ROOT / 'src/lab/autosdv_lab3/config'
@@ -20,6 +21,8 @@ CONFIG = ROOT / 'src/launcher/autosdv_launch/config'
 
 def arguments(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--config', type=Path, default=DEFAULT_CONFIG)
+    parser.add_argument('--car', choices=CARS)
     maps = parser.add_mutually_exclusive_group(required=True)
     maps.add_argument('--map', type=map_directory, help='v2.1, v2.1-trial, v2.2, v3.0, v3.1, v3.2, draft or a complete map folder')
     maps.add_argument('--pcd', type=Path, help='single local PCD without a registered Lanelet map')
@@ -29,7 +32,10 @@ def arguments(argv=None):
                         help='timed off/shadow, baseline fusion, or entry from 6145 to inbound 31024')
     parser.add_argument('--replay', action='store_true', help='sensor bag on /clock, built-in CPU NDT, no drivers')
     parser.add_argument('--zed-serial', metavar='SN', help='select the live ZED and its IMU (default ZED_SERIAL)')
-    parser.add_argument('--cuda', action='store_true', help='use CUDA also during replay (always used live)')
+    source = parser.add_mutually_exclusive_group()
+    source.add_argument('--pose-source', choices=POSE_SOURCES, help='override the live or replay NDT matcher')
+    source.add_argument('--cuda', dest='pose_source', action='store_const', const='cuda_ndt',
+                        help='alias for --pose-source cuda_ndt')
     parser.add_argument('--no-rviz', action='store_true', help='use an external RViz')
     args = parser.parse_args(argv)
     if args.mode == 'entry' and (args.after is not None or args.map is None
@@ -39,17 +45,16 @@ def arguments(argv=None):
         args.after = 10.
     if args.replay and args.zed_serial is not None:
         parser.error('--zed-serial selects a live camera and cannot be used with --replay')
-    if not args.replay and args.zed_serial is None:
-        args.zed_serial = os.environ.get('ZED_SERIAL')
-    if args.zed_serial is not None:
-        try:
-            args.zed_serial = serial_number(args.zed_serial)
-        except ValueError as exc:
-            parser.error(str(exc))
+    try:
+        cfg = load_config(args.config)
+        args.car = select_car(cfg, args.car)
+        args.pose_source = args.pose_source or ('ndt' if args.replay else cfg.pose_source)
+        if not args.replay:
+            args.zed_serial = select_serial(cfg, args.zed_serial)
+    except ValueError as exc:
+        parser.error(str(exc))
     if not (math.isfinite(args.after) and args.after > 0):
         parser.error('--after must be finite and positive')
-    if os.environ.get('FIELD_CAR', 'car_c') != 'car_c':
-        parser.error('Track 1 requires FIELD_CAR=car_c')
     if args.pcd:
         args.pcd = args.pcd.expanduser().resolve()
         if not args.pcd.is_file() or args.pcd.stat().st_size == 0 or args.pcd.suffix.lower() != '.pcd':
@@ -60,7 +65,7 @@ def arguments(argv=None):
 def stack_options(args, params):
     simulation = str(args.replay).lower()
     opts = dict(
-        vehicle_id='car_c', map_path=str(args.map or args.pcd.parent),
+        vehicle_id=args.car, map_path=str(args.map or args.pcd.parent),
         use_gnss='false', use_ntrip='false', use_sim_time=simulation,
         launch_vehicle='false', launch_vehicle_interface='false',
         launch_control='false', launch_planning='false', launch_perception='false',
@@ -68,7 +73,7 @@ def stack_options(args, params):
         launch_system_monitor='false', use_speed_limit='false',
         launch_sensing_driver=str(not args.replay).lower(), launch_api='true',
         launch_map=str(bool(args.map)).lower(), launch_localization='true',
-        pose_source='ndt' if args.replay and not args.cuda else 'cuda_ndt',
+        pose_source=args.pose_source,
         ndt_param_file=str(CFG / 'ndt_indoor_builtin.param.yaml'),
         cuda_ndt_param_file=str(CFG / 'ndt_indoor_builtin.param.yaml'),
         ndt_voxel_grid_param_file=str(CFG / 'localization/voxel_grid_robin_w.param.yaml'),
@@ -96,9 +101,9 @@ def description(args, opts):
 
     # Start only the robot description from the vehicle launch. The live wheel
     # reader is the only vehicle interface executable this test needs.
-    vehicle = dict(vehicle_id='car_c', vehicle_model='autosdv_vehicle', sensor_model='autosdv_sensor_kit',
+    vehicle = dict(vehicle_id=args.car, vehicle_model='autosdv_vehicle', sensor_model='autosdv_sensor_kit',
                    use_sim_time=opts['use_sim_time'], launch_vehicle_interface='false',
-                   config_dir=get_package_share_directory('individual_params')+'/config/car_c/autosdv_sensor_kit')
+                   config_dir=get_package_share_directory('individual_params')+f'/config/{args.car}/autosdv_sensor_kit')
     actions = [GroupAction(actions=[include('tier4_vehicle_launch', 'vehicle.launch.xml', vehicle)])]
     if not args.replay:
         actions.append(Node(package='autosdv_vehicle_interface', executable='velocity_report',
@@ -149,7 +154,7 @@ def main():
             select_zed(args.zed_serial, Path(folder) / 'zed')
         opts = stack_options(args, Path(folder))
         test = 'entry 6145 to 31024' if args.mode == 'entry' else f'{args.mode} after {args.after:g} s'
-        print(f"Manual RC only | car_c | {args.map or args.pcd} | {opts['pose_source']} | "
+        print(f"Manual RC only | {args.car} | {args.map or args.pcd} | {opts['pose_source']} | "
               f"{test} | no actuator", flush=True)
         service = LaunchService(argv=[])
         service.include_launch_description(description(args, opts))

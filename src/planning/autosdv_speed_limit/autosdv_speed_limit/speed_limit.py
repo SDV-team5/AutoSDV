@@ -18,6 +18,7 @@ keeps the limit in force (/planning/scenario_planning/max_velocity).
 The Track 1 --staged launcher selects a separate track1_stages.yaml. In that
 mode a map-specific heartbeat replaces file reload and RViz limit adoption.
 The node requests zero when the terminal is absent or its requests expire.
+track1_field.yaml keeps a fixed ceiling for the run, independent of RViz edits.
 """
 
 import math
@@ -37,15 +38,21 @@ STAGE_REQUEST = '/track1/stages/limit'
 STAGE_TIMEOUT = .35
 
 
-def staged_limit(request, age, stamp_age, sources):
+def track1_ceiling(value):
+    if type(value) not in (int, float) or not 0. < value <= 3.:
+        raise ValueError('invalid Track 1 speed ceiling')
+    return float(value)
+
+
+def staged_limit(request, age, stamp_age, sources, ceiling=2.):
     """The opt-in staged ceiling expires on stale, conflicting or invalid commands."""
     if (sources != 1 or not 0 <= age <= STAGE_TIMEOUT or not 0 <= stamp_age <= STAGE_TIMEOUT
-            or not math.isfinite(request) or not 0 <= request <= 2.):
+            or not 0. < ceiling <= 3. or not math.isfinite(request) or not 0 <= request <= ceiling+1e-6):
         return 0.
-    return request
+    return min(request, ceiling)
 
 
-def staged_node(node, pub, key):
+def staged_node(node, pub, key, ceiling):
     """Sole default-limit publisher for a staged run. Start and fail closed."""
     from autoware_internal_planning_msgs.msg import VelocityLimit
     latest = None
@@ -63,7 +70,7 @@ def staged_node(node, pub, key):
             stamp = request.stamp
             age = (now.nanoseconds - (stamp.sec*10**9 + stamp.nanosec))*1e-9
             msg.max_velocity = staged_limit(request.max_velocity, time.monotonic()-received,
-                                            age, node.count_publishers(STAGE_REQUEST))
+                                            age, node.count_publishers(STAGE_REQUEST), ceiling)
         pub.publish(msg)
 
     node.create_subscription(VelocityLimit, STAGE_REQUEST, receive, 1)
@@ -146,6 +153,8 @@ def main(argv=None) -> int:
     log = node.get_logger()
     kmh, why = read_config(path)
     if why or kmh is None:
+        if os.path.basename(path) in ('track1_field.yaml', 'track1_stages.yaml'):
+            raise ValueError(f'unusable Track 1 speed config: {why}')
         log.error(f'{why}; using {DEFAULT_KMH:g} km/h')
         kmh = DEFAULT_KMH
     latched = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
@@ -184,9 +193,16 @@ def main(argv=None) -> int:
     if os.path.basename(path) == 'track1_stages.yaml':
         import yaml
         with open(path, encoding='utf-8') as stream:
-            key = yaml.safe_load(stream)['track1_stage_key']
-        log.info(f'Staged speed control {key} waits at zero for fresh permission')
-        staged_node(node, pub, key)
+            cfg = yaml.safe_load(stream)
+        key = cfg['track1_stage_key']
+        ceiling = track1_ceiling(cfg['max_speed_mps'])
+        log.info(f'Staged speed control {key} waits at zero for fresh permission, cap {ceiling:g} m/s')
+        staged_node(node, pub, key, ceiling)
+    elif os.path.basename(path) == 'track1_field.yaml':
+        if kmh > 3.6:
+            raise ValueError('unstaged Track 1 speed exceeds 1 m/s')
+        node.create_timer(.05, lambda: pub.publish(velocity_limit(kmh)))
+        publish(kmh, path)
     else:
         node.create_subscription(VelocityLimit, TOPIC, on_other, 10)
         node.create_timer(REPEAT_S, tick)

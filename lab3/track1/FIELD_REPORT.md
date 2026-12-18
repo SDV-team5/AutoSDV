@@ -10,6 +10,53 @@ The site report describes a possible wrong-turn localization match. The
 two diagnostic lap bags predate that trial. The two recordings contain no
 independent ground truth. Times below are seconds from the start of each bag.
 
+## Final challenge v2 rehearsal
+
+**18 December 2026.** The [v2 guide](../../exec_guide/README.md#5-final-challenge-v2)
+supersedes the older one-second hold tests below. We measure from entering
+2385 to the first stop within 0.30 m of the inset goal on 2417. Confirm
+these timing marks on site. Speed requests have a 2.0 m/s ceiling and a
+1.05 m/s whole-section target. The team has kept the existing hardware
+PID settings and lanelet limits.
+
+The RC longitudinal model ran eight vehicle variants on each of v3.1
+and v3.2 with three extra command delays. These are simulated wheel
+measurements with ideal position, modeled stopping and no physical bump,
+localization error or full Autoware planner.
+
+| Extra delay | Runs | Whole-section average (m/s) | Peak (m/s) |
+|---|---:|---:|---:|
+| 0 ms | 16 | 1.0103–1.0154 | 1.9818–1.9932 |
+| 200 ms | 16 | 1.0126–1.0173 | 1.9822–1.9928 |
+| 350 ms | 16 | 1.0143–1.0185 | 1.9810–1.9927 |
+
+All 48 runs cleared the official 1 m/s minimum and stayed under the
+ceiling. None reached the 1.05 target. All failed only the peak check,
+earning an estimated 0/10 for peak and 5/5 for slowing down. The speed
+request reached 2.0 in this model. Once measured speed exceeds 1.90,
+the governor reserves 0.025 m/s to reduce overshoot. It budgets 0.60 m
+plus 350 ms for braking before the 2 km/h final lane and uses the remaining
+time to pace its last 3.31 m. The real car can still overshoot or lag.
+
+Run this example with both maps and each delay above. The command exits
+with status 1 when any check fails, including a peak below 2 m/s.
+
+```bash
+lab3/track1.sh stage-bench --map v3.1 --variant all --delay-ms 200 --out /tmp/v31-delay200.json
+```
+
+An isolated ROS test on v3.1 ran the installed speed publisher and
+Autoware selector with simulated wheel, pose and route feedback. One Enter
+prompt released Stage 4, the selected limit reached 1.975 m/s and the
+console requested zero on arrival. The different feedback response caused
+the governor to apply its reserve earlier.
+
+Separate nominal bicycle simulations timed the modeled U-turn gates at
+17.47 s on v3.1 and 17.43 s on v3.2, with 0.326 m and 0.317 m minimum
+clearance inside the modeled box. Both waited 1.97 s at about 0.65 m from
+the simulated obstacle and resumed after removal. Confirm the box, real
+times and front clearance with an observer.
+
 ## First-turn localization experiment
 
 Use the [Saturday execution guide](../../exec_guide/README.md) for the two
@@ -215,6 +262,9 @@ respectively. Both miss the 30 cm finish tolerance. This short test skips
 the parking stops and obstacle and cannot earn a full lap pass.
 
 ### Permission and speed tests
+
+These are historical v1 results. Use the [v2 rehearsal](#final-challenge-v2-rehearsal)
+for current scoring.
 
 The isolated ROS test used the installed external velocity selector,
 the staged speed publisher, a simulated AD API, synthetic localization and

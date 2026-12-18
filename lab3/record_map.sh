@@ -1,4 +1,9 @@
 #!/bin/bash
 # Step 1: record the mapping bag into lab3/bags/rosbag2_<date>-<time>.
-cd "$(git rev-parse --show-toplevel)" && mkdir -p lab3/bags && cd lab3/bags
-ros2 bag record $(cat ../../src/lab/autosdv_lab3/config/record/map_topics.txt) /diagnostics
+set -eu
+cd -- "$(dirname -- "$0")/.."
+mapfile -t topics < src/lab/autosdv_lab3/config/record/map_topics.txt
+mkdir -p lab3/bags
+cd lab3/bags
+echo "Recording the active sensors. Verify vehicle_id:=car_c in the lab3/mapping.sh terminal."
+exec ros2 bag record "${topics[@]}" /diagnostics

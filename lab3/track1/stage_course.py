@@ -10,7 +10,7 @@ from marked_bench import road_chain
 SLOW = 0.50
 APPROACH = 1.0
 MAX_SPEED = 2.0
-CRUISE = 1.985  # allow a little tracking error below the 2 m/s ceiling
+TARGET_AVERAGE = 1.05
 BUMP_HALF = .50  # provisional extra distance each side of the mapped centre
 HOLD = .75
 STOPPED = .03
@@ -82,9 +82,20 @@ class Course:
 
 class Governor:
     """Publish ceilings only. Autoware retains trajectory generation, braking and obstacle stops."""
-    def __init__(self, course, first, through):
+    def __init__(self, course, first, through, max_speed=MAX_SPEED, course_speed=SLOW,
+                 target_average=TARGET_AVERAGE):
         if not 1 <= first <= through <= 4:
             raise ValueError('expected 1 <= first <= through <= 4')
+        if not 0. < max_speed <= 3. or not 0. < course_speed <= 1. or not 1. <= target_average <= 3.:
+            raise ValueError('invalid speed settings')
+        self.max_speed = max_speed
+        self.slow = min(course_speed, max_speed)
+        self.target_average = target_average
+        self.target_time = (course.finish-course.gates[4])/target_average
+        self.average = 0.
+        self.time_left = self.target_time
+        # Bind the heartbeat to the limits too. Mismatched terminals must wait at zero.
+        self.key = f'{course.key}/{float(max_speed)}/{float(course_speed)}/{float(target_average)}'
         self.course = course
         self.stage, self.through = first, through
         self.waiting = first
@@ -92,8 +103,7 @@ class Governor:
         self.start_time = None
         self.last = None
         self.ramp = APPROACH
-        self.fast_since = None
-        self.best_hold = 0.
+        self.peak = 0.
         self.phase = 'hold'
 
     def ready(self, t):
@@ -129,33 +139,34 @@ class Governor:
             return 0.
         if self.stage < 4:
             self.phase = 'course'
-            return min(SLOW, c.limit(s))
+            return min(self.slow, c.limit(s))
         if s < c.gates[4]:
             self.phase = 'run-up'
-            return min(.69, c.limit(s))
+            return min(.69, c.limit(s), self.max_speed)
+        self.peak = max(self.peak, abs(speed))
         if self.start_time is None:
             self.start_time = t
+        elapsed = t-self.start_time
+        self.time_left = self.target_time-elapsed
+        self.average = (s-c.gates[4])/elapsed if elapsed > 0 else 0.
         if s < c.fast:
             self.phase = 'bump' if s >= c.bump-BUMP_HALF else 'average'
-            # Correct an early arrival. Never catch up by overspeeding on the bump.
-            error = (s-c.gates[4])-APPROACH*(t-self.start_time)
-            target = APPROACH if self.phase == 'bump' else max(.85, APPROACH-.35*max(0., error))
+            target = APPROACH
+        elif s >= c.brake_end:
+            # Budget the final half second for stopping. Pace the last lane
+            # between 0.50 m/s and its local limit less tracking allowance.
+            self.phase = 'finish'
+            needed = max(0., c.finish-s)/max(.05, self.time_left-.5)
+            target = min(max(SLOW, needed), max(0., c.limit(s)-.021))
         else:
-            # Bound acceleration and plan the return to the lower 2417 limit.
-            # Allow for feedback and selector delay before the terminal lane.
-            remaining = max(0., c.brake_end-s-.55-.35*abs(speed))
-            braking = math.sqrt(SLOW**2 + 2*.55*remaining)
-            self.ramp = min(self.ramp+.88*dt, CRUISE, abs(speed)+.30)
+            # Allow 0.60 m and 350 ms for feedback lag before the 2417 seam.
+            remaining = max(0., c.brake_end-s-.60-.35*abs(speed))
+            # Settle below the finish-lane limit before entering it.
+            terminal = min(.47, c.limit(c.brake_end))
+            braking = math.sqrt(terminal**2 + 2*.74*remaining)
+            # Back off slightly once close to the peak to limit overshoot.
+            reserve = .025 if self.max_speed > APPROACH and self.peak > self.max_speed-.10 else 0.
+            self.ramp = min(self.ramp+.95*dt, self.max_speed-reserve, abs(speed)+.30)
             target = min(self.ramp, braking)
-            self.phase = 'brake' if braking < self.ramp or s >= c.brake_end else 'fast'
-            # Count only uninterrupted measured time. The stopping envelope
-            # wins even if there is insufficient road left for a full second.
-            if MAX_SPEED-.05 <= abs(speed) <= MAX_SPEED and s < c.brake_end:
-                if self.fast_since is None:
-                    self.fast_since = t
-                self.best_hold = max(self.best_hold, t-self.fast_since)
-                if self.phase == 'fast' and self.best_hold >= 1.:
-                    self.phase = 'hold met'
-            else:
-                self.fast_since = None
-        return min(target, c.limit(s), MAX_SPEED)
+            self.phase = 'brake' if braking < self.ramp else 'fast'
+        return min(target, c.limit(s), self.max_speed)

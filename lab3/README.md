@@ -46,9 +46,13 @@ standstill rules out an autonomous test even when LiDAR messages are arriving.
 See [selecting a ZED and checking its IMU](#selecting-a-zed-and-checking-its-imu)
 when several cameras are connected.
 
-The computer labelled B is on the C chassis. Both `./launch.sh` and
+The computer labelled B is on the C chassis. Edit the commented
+[launch.yaml](../launch.yaml) before the session. Both `./launch.sh` and
 `lab3/track1/run.sh` select `car_c`, CUDA NDT and a requested 1.8 km/h
-(0.50 m/s) cap by default. They refuse a conflicting `FIELD_CAR`. The marked draft
+(0.50 m/s) cap by default. The physical chassis selects `car_b` or `car_c`.
+They refuse a conflicting `FIELD_CAR`. Set `pose_source: ndt` for CPU or
+`pose_source: cuda_ndt` for GPU. The mapping launcher always uses
+`car_c` and `record_map.sh` records the active sensors. The marked draft
 is for supervised evaluation. Read the [bag analysis and test results](track1/FIELD_REPORT.md)
 before enabling drive. Localization at 2222 and live obstacle detection still
 need validation.
@@ -57,7 +61,7 @@ On a car already built from `5e1ef0d`, there are no new submodule pins or
 compiled dependencies. The scripts and maps run from the checkout. The launch
 package is also changed. Source `install/setup.bash` in a fresh terminal and
 confirm that the installed launch files point to this checkout. A normal
-`just build` uses symlinks. For a copied install, rebuild `autosdv_launch`
+`just build` uses symlinks. For a copied install, rebuild `autosdv_launch` and `autosdv_speed_limit`
 and source the workspace again. From `c9c76ce`, also refresh `autosdv_lab3`
 and `autosdv_rc_sim` because the intervening commit changed those packages.
 For a fresh checkout, run the following setup once and test in a simulator
@@ -101,10 +105,12 @@ The proposals are for testing. None is cleared for autonomous use.
 The staged protocol works with v3.1 and v3.2. See the [map comparison and
 test limits](track1/FIELD_REPORT.md#december-15-staged-runs). Use a built
 workspace and run `source install/setup.bash` from the AutoSDV root in each
-terminal. No submodule pins changed. Check that the sourced speed node includes
-the new watchdog with `python3 -c 'from autosdv_speed_limit.speed_limit import staged_limit'`.
-If this fails on an existing install, run `colcon build --packages-select autosdv_speed_limit --symlink-install`
-and source the setup again. A symlink install already resolving this checkout needs no rebuild.
+terminal. No submodule pins changed. Check the installed speed and launch packages
+with `./launch.sh --dry-run --map v3.1 --staged --follow-line`.
+If either package is stale, run
+`colcon build --packages-select autosdv_speed_limit autosdv_launch --symlink-install`
+and source the setup again. A symlink install passing the check needs no rebuild.
+Use the same `--config FILE` for both terminals if using a copy of the settings.
 
 1. Before running the planner, use `lab3/track1.sh ndt-test --map v3.1 --mode baseline`.
    Check a stationary pose and both turns manually. Close this test before launching the full stack.
@@ -144,21 +150,25 @@ exits, the watchdog requests zero while the speed node is running. These are
 planner requests. Keep the manual override available. On a fault take control,
 check the car is stopped, resolve the cause and reset the route before trying again.
 
-Stage 4 targets 1 m/s up to and across the bump. Acceleration starts only after
-the bump window and entry into 2410. The rehearsal ceiling is **2 m/s**.
-The governor requests up to 1.985 m/s, then plans the transition back to
-0.50 m/s before the 2 km/h lanelet 2417. Autoware handles the final stop.
+Stage 4 targets **1.05 m/s over the full segment** and requests 1 m/s up to
+and across the bump. Acceleration starts only after the bump window and entry
+into 2410. The rehearsal ceiling is **2 m/s**. The governor reduces the
+request near the peak to limit overshoot and brakes before the 2 km/h
+lanelet 2417. Autoware handles the final stop.
 The real Car C speed PID and the 8 km/h map tag on 2410 are unchanged.
 
-The benchmark reports the first-section average, bump range, longest continuous
-1.95–2.00 m/s interval, peak, overall average and finish error. Compare the
+The v2 benchmark reports the first-section average, bump range, measured peak,
+overall average, speed points and finish error. The scoring threshold is
+1 m/s across Stage 4. Any peak below 2 m/s earns zero peak points.
+See [v2 scoring](../exec_guide/README.md#5-final-challenge-v2). Compare the
 default limit, selected limit, command and odometry peaks in `stage4_peaks_mps`
 to see where speed is being limited. It checks permission,
 standstill, lane limits, continuity and pose consistency. Missing evidence or a
 failed check gives a nonzero exit code. Record one attempt per bag. Earlier bags
 lack the permission events. For a longitudinal simulation use
 `lab3/track1.sh stage-bench --map v3.1 --variant all --out /tmp/plant.json`.
-The legacy `marked-bench` still grades the original 3 m/s challenge.
+`marked-bench` estimates U-turn time and checks obstacle clearance with a
+simulated box. The longitudinal plant models more of the speed response.
 
 ### December 14 map
 
@@ -376,7 +386,9 @@ lab3/track1.sh ndt-test --pcd lab3/map/pointcloud_map.pcd --mode shadow
 Add `--replay` to any test for sensor-only bag playback via
 `lab3/play_bag.sh BAG` in another terminal. This uses the bag clock,
 no hardware drivers and CPU NDT. Add `--cuda` to replay on the car's GPU.
-Live tests always use CUDA. Avoid replaying the recorded localization outputs
+Live tests read `pose_source` from `launch.yaml`. Override with
+`--pose-source ndt` or `--pose-source cuda_ndt` on `ndt-test` or `./launch.sh`.
+Avoid replaying the recorded localization outputs
 into a running localizer. See the [paired replays](track1/FIELD_REPORT.md#timed-ndt-comparison).
 
 ### Manual checks
@@ -450,14 +462,11 @@ regression on the previous Team 5 map.
 |---|---|
 | Parking | Approach along the 24 m corridor, shift right into the synthetic bay, hold the **entire footprint** inside for 3 s, then depart left. The dwell and bay coordinates are practice choices. |
 | U-turn | Cross the elevator gate inbound and outbound on opposite headings. Track body corners against the 4 × 4 m boundary. The gate opening allows the body to straddle the entry edge while crossing. The synthetic arc radius is 1.1 m. |
-| Obstacle | On the 25 m straight, stop with positive clearance to a 0.30 m test box. Remove it after 2 s at rest, then verify passage. In the persistent-box control, success means the car stays stopped through the observation window. |
-| Speed | Cap segments 1–3 at 1 m/s. In segment 4, target 1 m/s over the first 10 m and across the bump, accelerate in the remaining 17.5 m, hold near 3 m/s for at least 1 s, then stop. Report measured speed, time and end-position error. |
+| Obstacle | Stop at least 0.50 m before the 0.30 m test box. Remove it after 2 s at rest, then verify passage. In the persistent-box control, success means the car stays stopped through the observation window. |
+| Speed | Cap segments 1–3 at 1 m/s. In segment 4 cross the bump steadily, accelerate and slow down. Report the whole-segment average and peak. The synthetic practice map uses the 3 m/s challenge ceiling. |
 
-Internal tolerances are in `track1/bench.py`. A speed sample of 2.95–3.01 m/s
-counts toward the high-speed hold. The measurement must be continuous. The PDF
-specifies 1 m/s average and 3 m/s maximum across two subsegments; this first
-test measures the average on the approach to the bump and also retains the full
-trace for any updated grading convention.
+Internal tolerances are in `track1/bench.py`. The v2 scoring calculations
+are in `track1/challenge.py`. Earlier stored results used the v1 rules.
 
 ### Autoware planning simulator
 

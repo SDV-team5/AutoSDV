@@ -20,7 +20,7 @@ exec python3 lab3/track1/zed_serial.py play_launch launch autosdv_launch autosdv
     "map_path:=$map_dir" \
     use_gnss:=false \
     use_ntrip:=false \
-    pose_source:=cuda_ndt \
+    "pose_source:=${FIELD_POSE_SOURCE:-cuda_ndt}" \
     "ndt_param_file:=$cfg/ndt_indoor_builtin.param.yaml" \
     "cuda_ndt_param_file:=$cfg/ndt_indoor_builtin.param.yaml" \
     "ndt_voxel_grid_param_file:=$cfg/localization/voxel_grid_robin_w.param.yaml" \

@@ -15,6 +15,8 @@ from bench import STOPPED, clearance, footprint, longest_hold, save_results
 from autosdv_lab3.pointcloud_io import read_pcd
 from course import BOX_SIZE, FRONT, REAR, HALF_WIDTH
 from map_dir import map_directory
+from challenge import MIN_OBSTACLE_GAP, peak_points, turn_points
+from field_config import DEFAULT_CONFIG, load_config
 
 
 def sampled_centerline(left, right, resolution):
@@ -71,10 +73,11 @@ def course_from_map(folder, track):
 
 
 class MarkedTracker(PathTracker):
-    def __init__(self, vehicle, track, stop_margin):
+    def __init__(self, vehicle, track, stop_margin, max_speed=2.):
         super().__init__({}, vehicle)
         self.track = track
         self.stop_margin = stop_margin
+        self.max_speed = max_speed
 
     def reset(self):
         self.bay = 0
@@ -85,6 +88,7 @@ class MarkedTracker(PathTracker):
 
     def step(self, state, path, dt):
         cmd = super().step(state, path, dt)
+        cmd.speed = min(cmd.speed, self.max_speed)
         self.presence.append(self.present)
         bays = self.track['parking_poses']
         if self.bay < len(bays):
@@ -200,18 +204,32 @@ def assess_marked(rows, track, folder, field=False):
     if len(slow) > 1:
         a, b = slow[[0, -1]]
         average = (along[b]-along[a]) / (t[b]-t[a])
-    fast_s = longest_hold(t, straight & (along > bump_at+.25) & (v >= 2.95) & (v <= 3.01))
+    segment = np.flatnonzero(straight)
+    full_avg = peak = None
+    if len(segment) > 1 and t[segment[-1]] > t[segment[0]]:
+        a, b = segment[[0, -1]]
+        full_avg = float((along[b]-along[a])/(t[b]-t[a]))
+        peak = float(max(v[segment]))
     dx, dy = turn_offsets(track, x, y)
     inside = np.flatnonzero(dy <= track['nominal_turn_area_width_m'] / 2)
     crossed = (len(inside) > 1 and inside[0] > 0 and inside[-1] < len(y)-1
                and np.all(np.diff(inside) == 1)
                and abs(dx[inside[0]]) < 2 and abs(dx[inside[-1]]) < 2
                and np.sin(yaw[inside[0]]-heading) < -.8 and np.sin(yaw[inside[-1]]-heading) > .8)
+    turn_s = turn_gap = None
+    if crossed:
+        turn_s = float(t[inside[-1]+1]-t[inside[0]])
+        # The car may straddle the open gate during entry and exit.
+        corners = np.asarray(bodies)[inside]
+        tx, ty = turn_offsets(track, corners[:, :, 0], corners[:, :, 1])
+        half = track['nominal_turn_area_width_m']/2
+        turn_gap = float(min(half-abs(tx).max(), ty.min()+half))
     margin = turn_wall_margin(folder, data[dy < 8.15, 1:4])
     ox, oy = track['temporary_obstacle_xy']
     gaps = np.array([oy - BOX_SIZE/2 - max(py for _, py in body) for body in bodies])
     approach = (abs(x-ox) < .65) & (y > 1.) & (present > 0)
-    wait = longest_hold(t, approach & (gaps > 0.) & (gaps <= 1.) & (v < STOPPED))
+    gap = float(min(gaps[approach])) if approach.any() else None
+    wait = longest_hold(t, approach & (gaps >= MIN_OBSTACLE_GAP) & (gaps <= 2.5) & (v < STOPPED))
     passed_box = ((present == 0) & (abs(x-ox) < .65) & (y > oy+1.)).any()
     goal = track['goal_pose']
     error = math.hypot(x[-1]-goal['x'], y[-1]-goal['y'])
@@ -219,15 +237,15 @@ def assess_marked(rows, track, folder, field=False):
     checks = dict(continuous_odometry=bool(np.all((np.diff(t)>0) & (np.diff(t)<=.25))),
                   both_parking_dwells=len(dwell)==2 and min(dwell) >= track['parking_dwell_s']-.1,
                   uturn_clear_of_observed_walls=crossed and margin is not None and margin > 0.,
-                  obstacle_wait_and_depart=wait >= 1.8 and passed_box and min(gaps[approach]) > 0.,
+                  uturn_in_box=turn_gap is not None and turn_gap >= 0.,
+                  obstacle_wait_and_depart=wait >= 1.8 and passed_box and gap is not None and gap >= MIN_OBSTACLE_GAP,
                   speed_before_straight=pre_straight_peak is not None and pre_straight_peak <= 1.01,
-                  steady_to_bump=average is not None and abs(average-1.) <= .1
-                                 and bump.any() and max(abs(v[bump]-1.)) <= .05,
-                  high_speed_hold=fast_s >= 1. and max(v) <= 3.01,
+                  steady_to_bump=bump.any() and max(abs(v[bump]-1.)) <= .05,
+                  speed_control=peak_points(full_avg, peak) > 0 and peak <= 3.00001,
                   finish_stopped=error <= .3 and v[-1] < STOPPED)
     extra = {}
     if field:
-        del checks['steady_to_bump'], checks['high_speed_hold']
+        del checks['steady_to_bump'], checks['speed_control']
         checks['measured_speed_within_cap'] = bool(max(abs(v)) <= .50 + 1e-4)
         outside = np.flatnonzero(outside_road(bodies, folder))
         checks['footprint_within_road'] = len(outside) == 0
@@ -236,19 +254,21 @@ def assess_marked(rows, track, folder, field=False):
             extra['first_outside_t_xy'] = data[outside[0], :3].tolist()
     return dict(**extra, checks=checks, parking_hold_s=dwell, observed_uturn_wall_margin_m=margin,
                 simulated_obstacle_wait_s=wait, pre_straight_peak_mps=pre_straight_peak,
-                peak_mps=max(v), fast_hold_s=fast_s,
+                obstacle_gap_m=gap, uturn_s=turn_s, uturn_margin_m=turn_gap,
+                uturn_points_of_20=turn_points(turn_s, checks['uturn_in_box']),
+                peak_mps=peak, full_avg_mps=full_avg, peak_points_of_10=peak_points(full_avg, peak),
                 slow_leg_average_mps=average, finish_error_m=error)
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument('--map', type=map_directory, required=True)
+    ap.add_argument('--config', type=Path, default=DEFAULT_CONFIG)
     ap.add_argument('--out', type=Path, required=True)
     args = ap.parse_args()
     track = yaml.safe_load((args.map / 'track.yaml').read_text())
-    rc = Path(__file__).resolve().parents[2] / 'src/launcher/autosdv_launch/config/planning_rc'
-    params = yaml.safe_load((rc / 'obstacle_stop.param.yaml').read_text())['/**']['ros__parameters']
-    tracker = MarkedTracker(VehicleGeometry(), track, params['obstacle_stop']['stop_planning']['stop_margin'])
+    cfg = load_config(args.config)
+    tracker = MarkedTracker(VehicleGeometry(), track, cfg.obstacle_stop_margin_m, cfg.max_speed_mps)
     start = track['start_pose']
     result = run(tracker, course_from_map(args.map, track), (start['x'], start['y'], start['yaw']))
     rows = list(zip(result.t, result.x, result.y, result.yaw, result.speed, tracker.presence, strict=True))
