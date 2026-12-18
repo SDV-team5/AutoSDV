@@ -3,16 +3,22 @@ import argparse
 import math
 import os
 from pathlib import Path
+import re
 
 import yaml
 
 from map_dir import map_directory
-from zed_serial import serial_number
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_CONFIG = ROOT / 'launch.yaml'
 CARS = ('car_b', 'car_c')
 POSE_SOURCES = ('ndt', 'cuda_ndt')
+
+
+def serial_number(value):
+    if not re.fullmatch(r'[1-9][0-9]{0,9}', value) or int(value) > 2147483647:
+        raise ValueError('ZED serial must be a positive decimal number. Use null in the config for automatic selection.')
+    return int(value)
 
 
 class _Loader(yaml.SafeLoader):
@@ -52,8 +58,13 @@ def load_config(path=DEFAULT_CONFIG):
         if type(v) not in (int, float) or not low <= v <= high or v == 0 or not math.isfinite(v):
             raise ValueError(f'invalid {name}, see ranges in launch.yaml')
         data[name] = float(v)
-    if data['zed_serial'] is not None:
-        data['zed_serial'] = serial_number(str(data['zed_serial']))
+    serials = data['zed_serial']
+    if isinstance(serials, dict):
+        if set(serials) != set(CARS):
+            raise ValueError('zed_serial needs an entry for each of car_b and car_c')
+        data['zed_serial'] = {k: serial_number(str(v)) if v is not None else None for k, v in serials.items()}
+    elif serials is not None:
+        data['zed_serial'] = serial_number(str(serials))
     return argparse.Namespace(**data, folder=path.parent)
 
 
@@ -68,6 +79,9 @@ def select_car(cfg, override):
     return car
 
 
-def select_serial(cfg, override):
-    value = override if override is not None else os.environ.get('ZED_SERIAL', cfg.zed_serial)
+def select_serial(cfg, override, car=None):
+    default = cfg.zed_serial
+    if isinstance(default, dict):
+        default = default.get(car or cfg.car)
+    value = override if override is not None else os.environ.get('ZED_SERIAL', default)
     return serial_number(str(value)) if value is not None else None

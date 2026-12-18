@@ -8,11 +8,8 @@ import tempfile
 
 import yaml
 
-
-def serial_number(value):
-    if not re.fullmatch(r'[1-9][0-9]{0,9}', value) or int(value) > 2147483647:
-        raise ValueError('ZED serial must be a positive decimal serial number. Omit it for automatic selection.')
-    return int(value)
+from field_config import DEFAULT_CONFIG, load_config, select_serial
+from imu_profile import describe, vehicle_options
 
 
 def prepare(source, prefix, serial):
@@ -63,13 +60,23 @@ def select(serial, prefix=None):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--car', required=True)
+    parser.add_argument('--config', type=Path, default=DEFAULT_CONFIG)
+    parser.add_argument('--replay', action='store_true')
     parser.add_argument('command', nargs=argparse.REMAINDER)
     args = parser.parse_args()
     if not args.command:
         parser.error('expected a launch command')
-    if 'ZED_SERIAL' in os.environ:
-        try:
-            select(serial_number(os.environ['ZED_SERIAL']))
-        except (ImportError, LookupError, OSError, RuntimeError, ValueError, yaml.YAMLError) as exc:
-            parser.error(str(exc))
+    if any(arg.startswith(('vehicle_id:=', 'imu_corrector_param_file:=')) for arg in args.command):
+        parser.error('Select the chassis once with --car. The IMU profile follows the chassis.')
+    try:
+        options = vehicle_options(args.car)
+        if not args.replay:
+            serial = select_serial(load_config(args.config), None, args.car)
+            if serial is not None:
+                select(serial)
+    except (ImportError, LookupError, OSError, RuntimeError, ValueError, yaml.YAMLError) as exc:
+        parser.error(str(exc))
+    print(describe(options), file=sys.stderr)
+    args.command.extend(f'{key}:={value}' for key, value in options.items())
     os.execvp(args.command[0], args.command)

@@ -20,6 +20,10 @@ if [[ ${1:-} == live-log ]]; then
     shift
     exec python3 "$root/lab3/track1/live_log.py" "$@"
 fi
+if [[ ${1:-} == imu-check ]]; then
+    shift
+    exec python3 "$root/lab3/track1/imu_check.py" "$@"
+fi
 if [[ ${1:-} == watch-localization ]]; then
     shift
     exec python3 "$root/lab3/track1/watch_localization.py" "$@"

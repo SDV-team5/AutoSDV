@@ -11,7 +11,7 @@ import tempfile
 
 from watch_localization import Watch
 from ndt_window import STATUS, TWIST
-from zed_serial import serial_number
+from field_config import CARS, DEFAULT_CONFIG, load_config, select_serial, serial_number
 
 ESTIMATOR = '/localization/pose_estimator/'
 FOLLOWER = '/control/trajectory_follower/'
@@ -447,9 +447,16 @@ def main():
     parser.add_argument('--replay', action='store_true', help='use /clock for ROS simulation or replay')
     parser.add_argument('--hz', type=float, default=2., help='sample rate in Hz, 0.2 to 10, default 2')
     parser.add_argument('--quiet', action='store_true', help='write the files without printing each sample')
+    parser.add_argument('--config', type=Path, default=DEFAULT_CONFIG)
+    parser.add_argument('--car', choices=CARS, help='select the expected live camera for this chassis')
     parser.add_argument('--zed-serial', type=serial_number, metavar='SN',
                         help='compare the opened ZED in /diagnostics with this serial (read-only)')
     args = parser.parse_args()
+    if not args.replay:
+        try:
+            args.zed_serial = select_serial(load_config(args.config), args.zed_serial, args.car)
+        except ValueError as exc:
+            parser.error(str(exc))
     if not .2 <= args.hz <= 10:
         parser.error('--hz must be between 0.2 and 10')
     import rclpy

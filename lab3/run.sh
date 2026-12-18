@@ -15,8 +15,9 @@ fi
 cd -- "$root"
 cfg=$PWD/src/lab/autosdv_lab3/config
 if [[ -n ${DISPLAY:-} ]]; then rviz=true; else rviz=false; fi
-exec python3 lab3/track1/zed_serial.py play_launch launch autosdv_launch autosdv.launch.yaml \
-    "vehicle_id:=${FIELD_CAR:-car_c}" \
+exec python3 lab3/track1/zed_serial.py --car "${FIELD_CAR:-car_c}" \
+    --config "${FIELD_CONFIG:-launch.yaml}" \
+    play_launch launch autosdv_launch autosdv.launch.yaml \
     "map_path:=$map_dir" \
     use_gnss:=false \
     use_ntrip:=false \

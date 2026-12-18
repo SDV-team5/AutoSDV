@@ -12,7 +12,8 @@ import yaml
 from autosdv_speed_limit.speed_limit import STAGE_REQUEST, TOPIC, SELECTED_TOPIC
 from map_dir import map_directory
 from stage_course import Course, Governor, STATUS_TOPIC, STOPPED
-from field_config import DEFAULT_CONFIG, configured_map, load_config
+from field_config import CARS, DEFAULT_CONFIG, configured_map, load_config, select_car, select_serial
+from imu_check import verify
 
 
 def timestamp(stamp):
@@ -221,6 +222,8 @@ def run(node, course, governor):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--config', type=Path, default=DEFAULT_CONFIG)
+    parser.add_argument('--car', choices=CARS)
+    parser.add_argument('--zed-serial', metavar='SN', help='expected Car C ZED serial at startup')
     parser.add_argument('--map', type=map_directory)
     parser.add_argument('--from-stage', type=int, choices=range(1, 5))
     parser.add_argument('--through', type=int, choices=range(1, 5))
@@ -228,6 +231,8 @@ def main():
     args = parser.parse_args()
     try:
         cfg = load_config(args.config)
+        car = select_car(cfg, args.car)
+        serial = select_serial(cfg, args.zed_serial, car)
         course = Course(args.map or configured_map(cfg))
         governor = Governor(course, args.from_stage or cfg.from_stage, args.through or cfg.through,
                             cfg.max_speed_mps, cfg.course_speed_mps, cfg.target_average_mps)
@@ -245,6 +250,7 @@ def main():
     rclpy.init()
     node = rclpy.create_node('track1_stages')
     try:
+        verify(node, car=car, drive=True, serial=serial)
         run(node, course, governor)
     except (ValueError, RuntimeError, KeyboardInterrupt) as exc:
         raise SystemExit(f'Staged run interrupted ({exc}). Check standstill and take manual control.')

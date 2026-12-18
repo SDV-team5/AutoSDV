@@ -9,8 +9,9 @@ import pytest
 import yaml
 
 from live_log import Monitor, display
+from field_config import serial_number
 from ndt_test import arguments
-from zed_serial import prepare, serial_number
+from zed_serial import prepare
 
 
 @pytest.mark.parametrize('value', ['', '0', '-1', '01', '1e6', 'camera', '2147483648'])
@@ -20,8 +21,12 @@ def test_invalid_serial_never_selects_automatic(value):
 
 
 def test_live_selection_and_replay(monkeypatch):
-    monkeypatch.setenv('ZED_SERIAL', '50123456')
+    monkeypatch.delenv('FIELD_CAR', raising=False)
+    monkeypatch.delenv('ZED_SERIAL', raising=False)
     args = ['--map', 'v3.1']
+    assert arguments(args).zed_serial == 51152367
+    assert arguments(args + ['--car', 'car_b']).zed_serial is None
+    monkeypatch.setenv('ZED_SERIAL', '50123456')
     assert arguments(args).zed_serial == 50123456
     assert arguments(args + ['--zed-serial', '50987654']).zed_serial == 50987654
     assert arguments(args + ['--replay']).zed_serial is None
@@ -71,6 +76,17 @@ def test_launchers_select_only_in_child(tmp_path, script, args):
     result = subprocess.check_output([*cmd, '50123456'], env=env, text=True, cwd=tmp_path)
     child = Path(result.splitlines()[-1]) / config.relative_to(tmp_path)
     assert yaml.safe_load(child.read_text())['/**']['ros__parameters']['general']['serial_number'] == 50123456
+    env.pop('ZED_SERIAL')
+    result = subprocess.check_output(cmd[:-1], env=env, text=True, cwd=tmp_path)
+    child = Path(result.splitlines()[-1]) / config.relative_to(tmp_path)
+    assert yaml.safe_load(child.read_text())['/**']['ros__parameters']['general']['serial_number'] == 51152367
+    if script == 'launch.sh':
+        settings = yaml.safe_load((root/'launch.yaml').read_text())
+        settings['zed_serial'] = None
+        custom = tmp_path/'auto.yaml'
+        custom.write_text(yaml.safe_dump(settings))
+        result = subprocess.check_output([*cmd[:-1], '--config', custom], env=env, text=True, cwd=tmp_path)
+        assert result.splitlines()[-1] == str(tmp_path)
     assert 'serial_number: 0' in config.read_text()
     with pytest.raises(subprocess.CalledProcessError):
         subprocess.check_output([*cmd, '0'], env=env, cwd=tmp_path)

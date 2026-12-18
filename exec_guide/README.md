@@ -9,6 +9,8 @@ mounting issue before testing the turn.
 Edit [launch.yaml](../launch.yaml) at the repository root for the car,
 map, mode, stage range, NDT, ZED and speed settings. Each setting lists its
 valid choices. For this chassis keep **`car: car_c`**, even on computer B.
+Car C defaults to **ZED 51152367**. Confirm it is connected at the expected
+mount. Its startup reading can change each time the camera opens.
 The Stage 4 ceiling is **2.0 m/s** and the whole-section target is
 **1.05 m/s**. The target leaves a 5% margin over the scoring threshold
 when achieved. See [the v2 checks](#5-final-challenge-v2).
@@ -16,7 +18,8 @@ when achieved. See [the v2 checks](#5-final-challenge-v2).
 | Changes since `fcf5cd4` | What to select |
 |---|---|
 | v3.1 and v3.2 move the second parking stop 16 cm away from the wall and smooth the first left turn. | `--map v3.1` for the counterclockwise elevator loop or `--map v3.2` for clockwise. Bare `./launch.sh` still selects the draft. |
-| ZED camera and its built-in IMU can be selected together. | `--zed-serial "$SN"` in the live launcher and monitor. Keep `car_c` even on computer B. |
+| ZED camera and built-in IMU are selected together by chassis. | `zed_serial.car_c` is 51152367. Car B uses automatic selection. |
+| Car C uses zero fixed gyro offsets from this checkout. | Run `lab3/track1.sh imu-check` at rest after each start. Add `--drive` with the driving stack. |
 | The live launcher and manual NDT test share a matcher selection. | Set `pose_source: ndt` for Autoware CPU or `pose_source: cuda_ndt` for CUDA (default). |
 | A new manual test withholds NDT only at the first turn. | `lab3/track1.sh ndt-test --mode entry --map v3.1`. Always spell out the mode. Omitting it requests timed NDT shutdown. |
 | One route can cover multiple stages with Enter at each stop. | Pair `./launch.sh --staged` with one `lab3/track1.sh stages` terminal. Without `--staged` the field cap remains 0.50 m/s. |
@@ -24,13 +27,16 @@ when achieved. See [the v2 checks](#5-final-challenge-v2).
 
 ## 1. Prepare the car
 
-Open **each terminal** inside the updated AutoSDV checkout. Run these
+With the old stack stopped, update the car's AutoSDV checkout on the team
+branch once with `git pull --ff-only`. Open **each terminal** inside it. Run these
 commands to move to the repository root and load the local build.
 
 ```bash
 cd "$(git rev-parse --show-toplevel)"
 source install/setup.bash
+unset ZED_SERIAL FIELD_CAR
 git log -1 --oneline
+ros2 pkg prefix --share individual_params
 ```
 
 There are **no new submodule pins** since `fcf5cd4`. Check the speed
@@ -39,6 +45,28 @@ command prepares the temporary files without starting ROS nodes.
 
 ```bash
 ./launch.sh --dry-run --map v3.1 --follow-line --staged
+```
+
+Check for `vehicle_id:=car_c`, `ZED 51152367`, `gyro offsets 0/0/0` and an absolute path to
+[imu_car_c.param.yaml](../src/lab/autosdv_lab3/config/localization/imu_car_c.param.yaml)
+inside this checkout. This change alone needs **no rebuild, fork or submodule
+update** on a working car. The field launcher, manual NDT test, mapping and
+replay scripts pass this file directly to the IMU corrector and, when enabled,
+the gyro bias estimator. A bare ROS launch can still use the installed defaults.
+Restart the stack after updating. A dry run only checks the requested file.
+
+The installed `individual_params` package still supplies the sensor mounts
+and chassis settings. Its IMU YAML may still contain the old offsets. If
+the prefix is unexpected, first source the intended workspace in a fresh
+shell and check again. If the package is missing or stale, check for local
+calibration edits with the TA before restoring the pinned version.
+
+```bash
+git submodule status -- src/param/autoware_individual_params
+git submodule update --init -- src/param/autoware_individual_params
+colcon build --packages-select individual_params --symlink-install
+source install/setup.bash
+ros2 pkg prefix --share individual_params
 ```
 
 If the dry run reports an outdated install, build the two changed packages
@@ -67,8 +95,9 @@ commands in section 4. Set `from_stage: 4` and `through: 4` for a speed-only
 attempt. With a staged YAML, the two commands are `./launch.sh` in A and
 `lab3/track1.sh stages` in D. Leave the recorder and monitor running.
 
-- Command-line flags override the file. Use `--car car_b` only for a
-  physical B chassis. Unset any conflicting `FIELD_CAR`. The manual
+- Command-line flags override the file. Pass the same `--car` to launch and
+  stages if overriding the file. Use `--car car_b` only for a physical B
+  chassis. It keeps the installed B gyro settings. Unset any conflicting `FIELD_CAR`. The manual
   NDT test reads the same car and ZED settings. Specify its map explicitly.
 - A separate copy works with `--config FILE` in both launch and stages.
   The launcher prints the matching terminal command. Restart both after
@@ -106,11 +135,11 @@ Mapping uses neither matcher.
 
 ### Recording a fresh Car C map
 
-Stop all other stacks first. **Mapping is pinned to Car C** independently
-of the field config. The recorder subscribes to active topics and cannot
-select or verify the physical chassis. With the car under manual RC control,
-start terminal A and verify the printed `vehicle_id:=car_c`. If a specific
-camera was verified, append `--zed-serial "$SN"` to the mapping command.
+Stop all other stacks first. **Mapping is pinned to Car C** regardless
+of the field chassis selection. It reads the Car C serial from the root
+`launch.yaml`. Verify `vehicle_id:=car_c` and the requested serial in A.
+The recorder subscribes to active topics. Only the launcher selects the
+camera. Keep the car under manual RC control.
 
 ```bash
 # A
@@ -118,12 +147,14 @@ lab3/mapping.sh
 ```
 
 ```bash
-# B, once the sensors are publishing
-lab3/record_map.sh
+# B, once the sensors are publishing and the car is still
+lab3/track1.sh imu-check && lab3/record_map.sh
 ```
 
 Keep the car still for the initial IMU samples. Check the opened camera
-serial and the LiDAR and IMU streams. Stop B with Ctrl+C before stopping A.
+serial and the LiDAR and IMU streams. GLIM reads the camera IMU directly.
+Changing the downstream corrector cannot repair a spinning camera stream.
+Stop B with Ctrl+C before stopping A.
 The new bag is under `lab3/bags/`. Check its topics with `ros2 bag info`
 before leaving the site. A new scan can have a different map origin.
 
@@ -136,12 +167,13 @@ Auto during either manual test.
 
 **Terminal A** · With all stacks stopped, list the cameras. Match the
 [serial number](https://support.stereolabs.com/articles/8431598864-how-can-i-get-the-serial-number-of-my-camera)
-to its physical mount with the TA. Enter just its digits.
+to its physical mount with the TA. If 51152367 is missing or on the wrong
+mount, stop and set the verified Car C serial in `launch.yaml` before starting
+the stack. Restart all terminals after a change.
 
 ```bash
 /usr/local/zed/tools/ZED_Explorer --all
-read -rp 'ZED serial number > ' SN
-lab3/track1.sh ndt-test --map v3.1 --mode baseline --zed-serial "$SN"
+lab3/track1.sh ndt-test --map v3.1 --mode baseline
 ```
 
 **Terminal B** · Record before setting the pose. Use a new name on each
@@ -152,16 +184,26 @@ BAG="../bags/v31-baseline-$(date +%Y%m%d-%H%M%S)"
 lab3/record_track1.sh "$BAG"
 ```
 
-**Terminal C** · Enter the same serial again in this shell. The monitor
+**Terminal C** · The check and monitor use the configured serial. The monitor
 writes `samples.csv` and `events.jsonl` under the directory it prints.
 
 ```bash
-read -rp 'Expected ZED serial number > ' SN
-lab3/track1.sh live-log --hz 5 --zed-serial "$SN"
+lab3/track1.sh imu-check &&
+  lab3/track1.sh live-log --hz 5
 ```
 
+**Wait for PASS with Auto off.** The Car C check reads the six parameters
+from the running corrector on the ZED topic and checks the expected serial
+from the opened camera’s diagnostics. Hold still for five seconds. The screen requires a wheel
+reading below 0.03 m/s in magnitude and at least 100 samples per IMU stream
+in the last three seconds. The absolute mean Z rate must be at most
+0.005 rad/s (0.29°/s) in both camera and base frames. These are screening
+thresholds. Still check heading and turn direction below. If the check fails,
+stay in manual, check the selected camera and workspace, restart while still
+and retest. A persistent fault needs the TA to inspect the camera and mount.
+
 1. Verify the opened device in the monitor or the driver's `Serial Number ->`
-   message. The flag selects the whole ZED. It does not recalibrate its
+   message. The serial selects the whole ZED. It does not recalibrate its
    chassis transform or gyro offsets. Treat a mismatch or unknown mount as a stop.
 2. Park on the approach to 2424, for example on 2427 near **(−16.6, 2.12)**
    facing decreasing map X. In RViz set **2D Pose Estimate** at the actual
@@ -189,7 +231,7 @@ then initialize again while stationary. Keep the RC transmitter in manual.
 
 ```bash
 # A
-lab3/track1.sh ndt-test --map v3.1 --mode entry --zed-serial "$SN"
+lab3/track1.sh ndt-test --map v3.1 --mode entry
 ```
 
 ```bash
@@ -200,7 +242,8 @@ lab3/record_track1.sh "$BAG"
 
 ```bash
 # C
-lab3/track1.sh live-log --hz 5 --zed-serial "$SN"
+lab3/track1.sh imu-check &&
+  lab3/track1.sh live-log --hz 5
 ```
 
 ![First-turn marks, reported RViz offset and synthetic EKF comparison](entry.png)
@@ -245,7 +288,7 @@ Keep a manual override available. Check the physical course and both turns.
 
 ```bash
 # A
-./launch.sh --map v3.1 --follow-line --staged --zed-serial "$SN"
+./launch.sh --map v3.1 --follow-line --staged
 ```
 
 ```bash
@@ -256,12 +299,21 @@ lab3/record_track1.sh "$BAG"
 
 ```bash
 # C
-lab3/track1.sh live-log --hz 5 --zed-serial "$SN"
+lab3/track1.sh live-log --hz 5
 ```
+
+Terminal D automatically runs the five-second Car C check
+before it can send requests. It also verifies the vehicle ID, real hardware
+mode, live clock, dry-run flag and positive steering ratio. Check the printed
+steering center and ratio against the car's calibration. The pinned C profile
+uses 400 and +132. To run this check separately in a sourced shell, use
+`lab3/track1.sh imu-check --drive`.
 
 Initialize in RViz near the start on 2106, **(2.02, −0.32)** facing
 decreasing X. Clear any previous route and leave Auto off. The launch holds
-a zero speed request until permission. In **terminal D** run one command.
+a zero speed request until permission. In **terminal D** use the command
+printed by A. With the shipped settings this is equivalent to the following
+full run.
 
 ```bash
 lab3/track1.sh stages --map v3.1 --from-stage 1 --through 4
@@ -270,7 +322,7 @@ lab3/track1.sh stages --map v3.1 --from-stage 1 --through 4
 **For Stage 4 alone**, use the same A, B and C commands. Start the rear
 axle about 1.15 m before 2385, near **(−19.90, 25.41)** with heading
 **+26°** from map +X on both v3 maps. Initialize at the actual pose.
-Use only this command in D, with no other stages terminal open.
+Run only this stages command in D.
 
 ```bash
 lab3/track1.sh stages --map v3.1 --from-stage 4 --through 4
@@ -337,10 +389,11 @@ The benchmark reports a failed peak check even when the average qualifies.
 
 ## Other launch options
 
-- The environment variable `ZED_SERIAL` also selects the live camera.
-  A flag overrides it. To restore automatic selection run `unset ZED_SERIAL`
-  and omit the flag with `zed_serial: null`. Both `record_map.sh` and
-  `record_lap.sh` include diagnostics.
+- To change cameras for one run, pass `--zed-serial NUMBER` to the launcher,
+  monitor, check and stages commands. This overrides `ZED_SERIAL` and the YAML.
+  To restore automatic selection set `car_c: null` under `zed_serial`, unset
+  `ZED_SERIAL` and omit the flag. Verify the opened camera and mount manually.
+  Both `record_map.sh` and `record_lap.sh` include diagnostics.
 - Off the car, use `lab3/track1.sh ndt-test --map v3.1 --mode entry --replay`
   with `lab3/play_bag.sh "$BAG" --rate 0.5` in the shell holding the bag
   path. Initialize manually in RViz. Replay defaults to CPU NDT. Add

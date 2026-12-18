@@ -7,6 +7,7 @@ import pytest
 import yaml
 
 from field_config import DEFAULT_CONFIG, ROOT, configured_map, load_config
+from imu_profile import PROFILE, car_c_parameters
 from ndt_test import arguments, stack_options
 
 
@@ -22,7 +23,8 @@ def write_config(tmp_path, **changes):
     {'car': 'car_a'}, {'pose_source': 'cuda'}, {'staged': 'false'}, {'from_stage': 3, 'through': 2},
     {'max_speed_mps': 0}, {'max_speed_mps': 3.1}, {'max_speed_mps': float('nan')},
     {'max_speed_mps': True}, {'course_speed_mps': 1.1}, {'obstacle_stop_margin_m': .49},
-    {'zed_serial': 0}, {'max_speed_kmh': 8}, {'target_average_mps': .9}])
+    {'zed_serial': 0}, {'zed_serial': {'car_c': 12345678}},
+    {'zed_serial': {'car_c': 'bad', 'car_b': None}}, {'max_speed_kmh': 8}, {'target_average_mps': .9}])
 def test_bad_config(tmp_path, changes):
     with pytest.raises(ValueError):
         load_config(write_config(tmp_path, **changes))
@@ -86,6 +88,7 @@ def test_launch_overrides_and_cap(tmp_path):
 
     opts = run()
     assert opts['vehicle_id'] == 'car_b'
+    assert 'imu_corrector_param_file' not in opts
     assert opts['pose_source'] == 'ndt'
     folder = Path(opts['rc_corner_config_dir'])
     assert Path(opts['map_path']) == folder/'map'
@@ -97,17 +100,42 @@ def test_launch_overrides_and_cap(tmp_path):
     opts = run('--car', 'car_c', '--pose-source', 'cuda_ndt', '--no-staged', '--no-follow-line', '--map', 'v3.1')
     assert opts['pose_source'] == 'cuda_ndt'
     assert opts['vehicle_id'] == 'car_c' and opts['map_path'].endswith('track1-v3.1')
+    assert Path(opts['imu_corrector_param_file']) == PROFILE
     assert Path(opts['speed_limit_config']).name == 'track1_field.yaml'
     lines = capture(tmp_path, 'launch.sh', '--config', path, '--dry-run')
     assert 'launch' not in lines and any('vehicle_id:=car_b' in s for s in lines)
     assert any('pose_source:=ndt' in s for s in lines)
+    lines = capture(tmp_path, 'launch.sh', '--config', path, '--dry-run', '--car', 'car_c',
+                    '--zed-serial', '12345678')
+    stages = next(s for s in lines if 'track1.sh stages ' in s)
+    assert '--car car_c' in stages and '--zed-serial 12345678' in stages
 
 
 def test_recording_uses_the_car_c_mapping_stack(tmp_path):
     mapping = capture(tmp_path, 'lab3/mapping.sh', FIELD_CAR='car_b')
     assert mapping[-1] == 'vehicle_id:=car_c'
+    assert f'imu_corrector_param_file:={PROFILE}' in mapping
     record = capture(tmp_path, 'lab3/record_map.sh')
     assert record[1:3] == ['bag', 'record']
     assert '/tf_static' in record and '/sensing/camera/zedxm/imu/data' in record
     assert '/sensing/imu/imu_data' in record and '/sensing/lidar/iv_points' in record
     assert '/diagnostics' in record
+
+
+def test_car_c_imu_source_and_replay(tmp_path, monkeypatch):
+    monkeypatch.delenv('FIELD_CAR', raising=False)
+    params = car_c_parameters()
+    assert [params['angular_velocity_offset_'+k] for k in 'xyz'] == [0.] * 3
+    assert [params['angular_velocity_stddev_'+k] for k in ('xx', 'yy', 'zz')] == [.00339] * 3
+    arg = f'imu_corrector_param_file:={PROFILE}'
+    assert arg in capture(tmp_path, 'lab3/run.sh')
+    assert arg in capture(tmp_path, 'lab3/replay.sh', '--track1', '--map', 'v3.1', ZED_SERIAL='invalid')
+    assert any(arg in line for line in capture(tmp_path, 'launch.sh', '--dry-run', '--car', 'car_c'))
+    for extra in ([], ['--replay'], ['--mode', 'entry'], ['--pose-source', 'ndt']):
+        opts = arguments(['--map', 'v3.1', '--car', 'car_c', *extra])
+        assert stack_options(opts, tmp_path)['imu_corrector_param_file'] == str(PROFILE)
+    opts = arguments(['--map', 'v3.1', '--car', 'car_b'])
+    assert 'imu_corrector_param_file' not in stack_options(opts, tmp_path)
+    for collision in ('vehicle_id:=car_b', 'imu_corrector_param_file:=old.yaml'):
+        with pytest.raises(subprocess.CalledProcessError):
+            capture(tmp_path, 'lab3/run.sh', '--map', ROOT/'lab3/map', collision)

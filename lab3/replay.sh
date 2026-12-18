@@ -57,8 +57,8 @@ if (( $# )); then
     echo "Usage: $0 [--track1 [--map draft|v2.1|v2.1-trial|v2.2|v3.0|v3.1|v3.2|DIR] [--candidate] [--cuda]]" >&2
     exit 2
 fi
-play_launch launch autosdv_launch autosdv.launch.yaml \
-    vehicle_id:=car_c \
+python3 lab3/track1/zed_serial.py --car car_c --replay \
+    play_launch launch autosdv_launch autosdv.launch.yaml \
     "map_path:=$map" \
     use_gnss:=false \
     use_ntrip:=false \

@@ -2,10 +2,12 @@
 # ./launch.sh --dry-run checks the selection. Restart both terminals after edits.
 # CLI flags override these settings. Use --config FILE for a separate copy.
 # Saturday's staged run uses map: v3.1, follow_line: true, staged: true.
-# The defaults below preserve the previous plain ./launch.sh behavior.
+# Plain ./launch.sh still uses the draft map without stage prompts.
 
 # car_b or car_c, selected by the physical chassis and sensors, not the computer.
 # Computer B with chassis C needs car_c. lab3/mapping.sh always uses car_c.
+# car_c loads the zero gyro offsets from this checkout's imu_car_c.param.yaml.
+# car_b keeps its installed individual_params profile. Restart after changes.
 car: car_c
 
 # ndt (Autoware CPU) or cuda_ndt (GPU). Shared by ./launch.sh and live
@@ -25,10 +27,13 @@ staged: false
 from_stage: 1
 through: 4
 
-# null for automatic selection or a decimal serial number (1..2147483647).
-# --zed-serial takes precedence, followed by ZED_SERIAL, then this setting.
-# Applies to field launches and live ndt-test. Mapping has its own --zed-serial.
-zed_serial: null
+# Set each chassis to null for automatic selection or a decimal ZED serial
+# (1..2147483647). A single number or null still applies to both chassis.
+# --zed-serial overrides ZED_SERIAL, which overrides this table. Mapping
+# always reads car_c. Replay never opens a camera. Verify the mount on site.
+zed_serial:
+  car_c: 51152367
+  car_b: null
 
 # m/s. Positive up to 1.0 for ordinary driving and staged sections 1 through 3.
 course_speed_mps: 0.50

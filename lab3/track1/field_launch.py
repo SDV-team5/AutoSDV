@@ -11,6 +11,7 @@ import yaml
 
 from field_config import CARS, DEFAULT_CONFIG, POSE_SOURCES, ROOT, configured_map, load_config, select_car, select_serial
 from map_dir import map_directory
+from imu_profile import describe, vehicle_options
 
 
 def main():
@@ -27,8 +28,9 @@ def main():
     try:
         cfg = load_config(args.config)
         car = select_car(cfg, args.car)
+        vehicle = vehicle_options(car)
         pose_source = args.pose_source or cfg.pose_source
-        serial = select_serial(cfg, args.zed_serial)
+        serial = select_serial(cfg, args.zed_serial, car)
         folder = args.map or configured_map(cfg)
         from autosdv_speed_limit.speed_limit import track1_ceiling
         track1_ceiling(cfg.max_speed_mps)
@@ -58,7 +60,9 @@ def main():
             print(f'Stage 4 average target {cfg.target_average_mps:g} m/s', flush=True)
             if cfg.target_average_mps >= cfg.max_speed_mps:
                 print('The run ceiling leaves no room to reach the target average with a slowdown.', flush=True)
-            cmd = [tool, 'stages', '--config', args.config.resolve(), '--map', folder]
+            cmd = [tool, 'stages', '--config', args.config.resolve(), '--car', car, '--map', folder]
+            if car == 'car_c' and serial is not None:
+                cmd.extend(['--zed-serial', str(serial)])
             subprocess.run([*cmd, '--write-config', speed_file], check=True)
             print('Staged mode holds zero. Run in another sourced terminal:', shlex.join(map(str, cmd)), flush=True)
         else:
@@ -71,7 +75,8 @@ def main():
                         *(['--follow-line'] if follow else [])], check=True)
     except subprocess.CalledProcessError as exc:
         raise SystemExit(exc.returncode)
-    os.environ.update(FIELD_CAR=car, FIELD_POSE_SOURCE=pose_source, FIELD_SPEED_CONFIG=str(speed_file))
+    os.environ.update(FIELD_CAR=car, FIELD_CONFIG=str(args.config.resolve()),
+                      FIELD_POSE_SOURCE=pose_source, FIELD_SPEED_CONFIG=str(speed_file))
     if serial is not None:
         os.environ['ZED_SERIAL'] = str(serial)
     cmd = [str(ROOT/'lab3/run.sh'), '--map', str(folder),
@@ -80,6 +85,7 @@ def main():
            'centerline_goals:=true', 'use_sim_time:=false']
     if args.dry_run:
         print(f'Dry run | vehicle_id:={car} | speed_limit_config:={speed_file}')
+        print(describe(vehicle))
         print(shlex.join(cmd))
         return
     os.execv(cmd[0], cmd)

@@ -9,6 +9,7 @@ import tempfile
 import yaml
 
 from map_dir import map_directory
+from imu_profile import describe, vehicle_options
 from field_config import CARS, DEFAULT_CONFIG, POSE_SOURCES, load_config, select_car, select_serial
 from ndt_window import CORRECTION, TRIGGER
 from planning_params import write_map_loader_params
@@ -50,7 +51,7 @@ def arguments(argv=None):
         args.car = select_car(cfg, args.car)
         args.pose_source = args.pose_source or ('ndt' if args.replay else cfg.pose_source)
         if not args.replay:
-            args.zed_serial = select_serial(cfg, args.zed_serial)
+            args.zed_serial = select_serial(cfg, args.zed_serial, args.car)
     except ValueError as exc:
         parser.error(str(exc))
     if not (math.isfinite(args.after) and args.after > 0):
@@ -65,7 +66,7 @@ def arguments(argv=None):
 def stack_options(args, params):
     simulation = str(args.replay).lower()
     opts = dict(
-        vehicle_id=args.car, map_path=str(args.map or args.pcd.parent),
+        **vehicle_options(args.car), map_path=str(args.map or args.pcd.parent),
         use_gnss='false', use_ntrip='false', use_sim_time=simulation,
         launch_vehicle='false', launch_vehicle_interface='false',
         launch_control='false', launch_planning='false', launch_perception='false',
@@ -153,6 +154,7 @@ def main():
         if args.zed_serial is not None:
             select_zed(args.zed_serial, Path(folder) / 'zed')
         opts = stack_options(args, Path(folder))
+        print(describe(opts), flush=True)
         test = 'entry 6145 to 31024' if args.mode == 'entry' else f'{args.mode} after {args.after:g} s'
         print(f"Manual RC only | {args.car} | {args.map or args.pcd} | {opts['pose_source']} | "
               f"{test} | no actuator", flush=True)

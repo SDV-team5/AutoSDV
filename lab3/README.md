@@ -226,9 +226,11 @@ The `car_c` preset uses the IMU inside the active ZED X Mini. Track 1 uses
 LiDAR-only perception, but the ZED driver can still produce images. Selecting
 a different serial switches the whole camera. It keeps the existing ROS
 topics, chassis profile and calibration files. The driver supplies its own
-camera-to-IMU transform. Car C's camera mount and gyro offsets are separate
-settings marked as copied defaults in the pinned `individual_params`.
-Verify the selected mount with the TA before driving.
+camera-to-IMU transform. The Car C mount comes from `individual_params`.
+The Track 1 launchers pass [zero fixed gyro offsets](../src/lab/autosdv_lab3/config/localization/imu_car_c.param.yaml)
+directly from this checkout. Verify the selected mount with the TA and
+follow the [live parameter and stationary checks](../exec_guide/README.md)
+after every restart. Add `--drive` to the check with the driving stack.
 
 1. Stop the other stack. List the connected cameras on the car with
    [ZED Explorer](https://support.stereolabs.com/articles/8431598864-how-can-i-get-the-serial-number-of-my-camera).
@@ -244,13 +246,14 @@ Verify the selected mount with the TA before driving.
 
 2. In another sourced terminal enter the same number. The monitor reads
    the opened device's S/N from the driver's diagnostic hardware ID.
-   A missing or stale ID shows as unverified. A mismatch is a warning
-   only. The monitor never controls the car. Check the driver's
+   The check fails for a missing, stale or mismatched ID when a serial is
+   supplied. The monitor only warns. Neither controls the car. Check the driver's
    `Serial Number ->` startup message if diagnostics are unavailable.
 
    ```bash
    read -rp 'Expected ZED serial number: ' SN
-   lab3/track1.sh live-log --zed-serial "$SN" --hz 5
+   lab3/track1.sh imu-check --zed-serial "$SN" &&
+     lab3/track1.sh live-log --zed-serial "$SN" --hz 5
    ```
 
 3. Keep the vehicle still on level ground for 20 seconds. Compare the
@@ -273,9 +276,12 @@ for a field run or a mapping session. Run only one stack at a time.
 lab3/mapping.sh --zed-serial "$SN"
 ```
 
-The launchers also accept `ZED_SERIAL` in the environment. The explicit
-flag takes precedence. Unset the variable and omit the flag to restore the
-existing driver default. Bag replay ignores the environment and rejects a
+The default Car C serial in [launch.yaml](../launch.yaml) is **51152367**.
+The examples above override it for testing. The flag takes precedence over
+`ZED_SERIAL`, which takes precedence over the file. To use automatic selection,
+set `car_c: null` under `zed_serial`, unset the variable and omit the flag.
+When overriding the serial, use the same number with the checker, monitor
+and stages terminal. Bag replay ignores the environment and rejects a
 live serial flag. The scripts prepare a private copy of the wrapper settings
 for that launch. No rebuild or submodule change is needed on an existing
 Track 1 installation. The mapping, lap and Track 1 recorders include
