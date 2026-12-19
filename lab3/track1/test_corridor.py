@@ -673,3 +673,17 @@ def test_wider_loop_and_registered_floor(version, sign):
             assert len(ground) >= 5
             errors.append(abs(np.median(ground)))
         assert np.percentile(errors, 95) < .025 and max(errors) < .065
+
+
+@pytest.mark.parametrize('version', ['v3.2', 'v3.3', 'v4.1', 'v4.2'])
+def test_elevator_reference_body_clearance(version):
+    """Include the pinch on both corridor legs as well as the main arc."""
+    from compare_turns import section
+    from marked_bench import turn_wall_margin
+
+    folder = ros_sim.map_directory(version)
+    points, _, _ = section(folder, elevator=True)
+    dx, dy = np.gradient(points, axis=0).T
+    poses = np.column_stack((points, np.arctan2(dy, dx)))
+    # Regression floor for this map slice, independent of localization error.
+    assert turn_wall_margin(folder, poses) >= .32

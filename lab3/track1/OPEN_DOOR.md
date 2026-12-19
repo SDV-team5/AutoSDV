@@ -57,7 +57,39 @@ lab3/track1.sh ndt-test --mode baseline --map v4.1
 ./launch.sh --map v4.1 --follow-line --dry-run
 ```
 
-## Offline results
+## Inset U-turn centerlines
+
+Only the authored XY centerlines in 2435, 2489, 2498, 2476, 2521 and 2512
+changed. The wider clockwise and counterclockwise loops start the main arc
+6.5 cm closer to the corridor entrance along the course axis. The approach
+moves inward by up to 13 cm. On v3.2 the largest adjustment is on the return
+leg. The main radii, road boundaries, elevations, point clouds and speed tags
+are unchanged.
+
+Minimum simulated body-to-wall distances over 33 bicycle trials per map
+include both corridor legs. The comparison uses the original map limits
+and the same three steering lags, noise levels and seeds on both routes.
+
+| Map | Before (716fa36) | Inset | Completed within road |
+|---|---:|---:|---:|
+| v3.2 | 0.169 m | 0.284 m | 33/33 |
+| v3.3 | 0.327 m | 0.363 m | 33/33 |
+| v4.1 | 0.251 m | 0.338 m | 33/33 |
+| v4.2 | 0.238 m | 0.314 m | 33/33 |
+
+```bash
+lab3/track1.sh compare-turns --elevator --map v3.2 --map v3.3 --map v4.1 --map v4.2 --out /tmp/inset.csv
+```
+
+With the follow-line speed reductions applied to v3.2 the minimum changed
+from 0.172 to 0.290 m. The other three maps already contain the bend limits.
+These distances use observed returns 0.55–1.60 m above the mapped floor.
+They exclude unobserved obstacles and large localization jumps. In separate
+steering saturation tests, a minimum achievable radius of 1.45 m still
+caused road departures on v3.2 and poor exit alignment on v4.1.
+Verify steering and localization on Car C before relying on these results.
+
+## Earlier results before the centerline adjustment
 
 The 95th percentile of the local median floor error at centerline nodes
 was below 1.9 cm for each v4 map. The maximum was 5.7 cm. These checks
