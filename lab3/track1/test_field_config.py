@@ -24,7 +24,7 @@ def write_config(tmp_path, **changes):
     {'max_speed_mps': 0}, {'max_speed_mps': 3.1}, {'max_speed_mps': float('nan')},
     {'max_speed_mps': True}, {'course_speed_mps': 1.1}, {'obstacle_stop_margin_m': .49},
     {'zed_serial': 0}, {'zed_serial': {'car_c': 12345678}},
-    {'zed_serial': {'car_c': 'bad', 'car_b': None}}, {'max_speed_kmh': 8}, {'target_average_mps': .9}])
+    {'zed_serial': {'car_c': 'bad', 'car_b': None}}, {'max_speed_kmh': 8}, {'target_average_mps': .9}, {'planning_hz': 60}, {'planning_hz': True}])
 def test_bad_config(tmp_path, changes):
     with pytest.raises(ValueError):
         load_config(write_config(tmp_path, **changes))
@@ -101,7 +101,8 @@ def test_launch_overrides_and_cap(tmp_path):
     assert opts['pose_source'] == 'cuda_ndt'
     assert opts['vehicle_id'] == 'car_c' and opts['map_path'].endswith('track1-v3.1')
     assert Path(opts['imu_corrector_param_file']) == PROFILE
-    assert Path(opts['speed_limit_config']).name == 'track1_field.yaml'
+    assert Path(opts['speed_limit_config']).name == 'track1_stages.yaml'
+    assert yaml.safe_load(Path(opts['speed_limit_config']).read_text())['track1_stage_key'].endswith('/rviz')
     lines = capture(tmp_path, 'launch.sh', '--config', path, '--dry-run')
     assert 'launch' not in lines and any('vehicle_id:=car_b' in s for s in lines)
     assert any('pose_source:=ndt' in s for s in lines)
@@ -139,3 +140,50 @@ def test_car_c_imu_source_and_replay(tmp_path, monkeypatch):
     for collision in ('vehicle_id:=car_b', 'imu_corrector_param_file:=old.yaml'):
         with pytest.raises(subprocess.CalledProcessError):
             capture(tmp_path, 'lab3/run.sh', '--map', ROOT/'lab3/map', collision)
+
+
+def test_rviz_launch_and_planning_rate(tmp_path):
+    for rate in (10, 15):
+        path = write_config(tmp_path, map='v4.1', planning_hz=rate, staged=False)
+        lines = capture(tmp_path, 'launch.sh', '--config', path)
+        opts = dict(s.split(':=', 1) for s in lines[lines.index('launch')+3:])
+        assert any('RViz goal mode | no Enter' in line for line in lines)
+        folder = Path(opts['rc_corner_config_dir'])
+        speed = yaml.safe_load(Path(opts['speed_limit_config']).read_text())
+        assert speed['track1_stage_key'].endswith('/rviz')
+        assert speed['max_speed_mps'] == 2. and speed['course_speed_mps'] == .5
+        def params(name):
+            return yaml.safe_load((folder/(name+'.param.yaml')).read_text())['/**']['ros__parameters']
+        assert params('behavior_path_planner')['planning_hz'] == rate
+        assert params('lanelet2_map_loader')['center_line_resolution'] == .1
+        assert params('path_optimizer')['common']['output_delta_arc_length'] == .2
+        stop = params('obstacle_stop')['obstacle_stop']
+        assert stop['obstacle_filtering']['stop_obstacle_hold_time_threshold'] == 2.
+        assert stop['stop_planning']['min_off_duration'] == 2.
+
+
+def test_planning_readback_detects_wrong_rate_and_speed_file(tmp_path, monkeypatch):
+    import check_planning
+    from imu_check import compare
+    path = write_config(tmp_path, map='v4.1', staged=False, follow_line=True, planning_hz=15)
+    cfg = load_config(path)
+    lines = capture(tmp_path, 'launch.sh', '--config', path)
+    opts = dict(s.split(':=', 1) for s in lines[lines.index('launch')+3:])
+    folder = Path(opts['rc_corner_config_dir'])
+    def read(node, name, expected, extra=()):
+        if 'planning_hz' in expected:
+            compare(expected, dict(expected, planning_hz=node))
+        if 'lanelet2_map_path' in extra:
+            return dict(lanelet2_map_path=Path(opts['map_path'])/'lanelet2_map.osm')
+        if 'config_file' in extra:
+            return dict(config_file=opts['speed_limit_config'])
+        return expected
+    monkeypatch.setattr(check_planning, 'check_parameters', read)
+    check_planning.verify(15., configured_map(cfg), cfg, False, True)
+    with pytest.raises(ValueError, match='planning_hz'):
+        check_planning.verify(10., configured_map(cfg), cfg, False, True)
+    with pytest.raises(ValueError, match='speed config'):
+        check_planning.verify(15., configured_map(cfg), cfg, True, True)
+    (folder/'map'/'lanelet2_map.osm').write_text('old map')
+    with pytest.raises(ValueError, match='active map'):
+        check_planning.verify(15., configured_map(cfg), cfg, False, True)

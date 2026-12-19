@@ -7,7 +7,7 @@ if [[ ${1:-} == stage-bench ]]; then
     shift
     exec python3 "$root/lab3/track1/stage_bench.py" "$@"
 fi
-if [[ ${1:-} == stages || ${1:-} == benchmark ]]; then
+if [[ ${1:-} == stages || ${1:-} == benchmark || ${1:-} == rviz_speed ]]; then
     command_name=$1
     shift
     exec python3 "$root/lab3/track1/$command_name.py" "$@"
@@ -19,6 +19,10 @@ fi
 if [[ ${1:-} == live-log ]]; then
     shift
     exec python3 "$root/lab3/track1/live_log.py" "$@"
+fi
+if [[ ${1:-} == check-planning ]]; then
+    shift
+    exec python3 "$root/lab3/track1/check_planning.py" "$@"
 fi
 if [[ ${1:-} == imu-check ]]; then
     shift

@@ -46,11 +46,13 @@ def write_smoother_params(defaults, out, dense_preview):
     return path
 
 
-def write_behavior_params(defaults, out, forward_length):
+def write_behavior_params(defaults, out, forward_length, planning_hz=None):
     if not math.isfinite(forward_length) or forward_length <= 0.:
         raise ValueError('forward_path_length_m must be finite and positive')
     params = yaml.safe_load(defaults.read_text())
     params['/**']['ros__parameters']['forward_path_length'] = float(forward_length)
+    if planning_hz is not None:
+        params['/**']['ros__parameters']['planning_hz'] = float(planning_hz)
     path = out / defaults.name
     path.write_text(yaml.safe_dump(params))
     return path
@@ -81,6 +83,14 @@ def write_cornering_params(config, out, enabled=True, follow_line=False, obstacl
     tuning['obstacle_stop'] = {
         'obstacle_stop.stop_planning.'+name: obstacle_stop_margin
         for name in ('stop_margin', 'terminal_stop_margin', 'min_behavior_stop_margin')}
+    if enabled:
+        # Keep the native stop across short tracking gaps and small stop-point changes.
+        tuning['obstacle_stop'].update({
+            'obstacle_stop.stop_planning.min_off_duration': 2.0,
+            'obstacle_stop.stop_planning.hold_stop_velocity_threshold': .05,
+            'obstacle_stop.stop_planning.hold_stop_distance_threshold': .45,
+            'obstacle_stop.obstacle_filtering.stop_obstacle_hold_time_threshold': 2.0,
+        })
     if follow_line:
         if not enabled:
             raise ValueError('follow-line requires the Track 1 cornering profile')
@@ -104,6 +114,7 @@ def main():
     parser.add_argument('track', type=Path, help='marked Track 1 track.yaml')
     parser.add_argument('out', type=Path, help='output directory for the parameter files')
     parser.add_argument('--obstacle-stop-margin', type=float, default=.65)
+    parser.add_argument('--planning-hz', type=float, choices=(10., 15.), default=10.)
     parser.add_argument('--follow-line', action='store_true', help='use the authored reference profile')
     args = parser.parse_args()
     config = Path(__file__).resolve().parents[2] / 'src/launcher/autosdv_launch/config'
@@ -111,7 +122,10 @@ def main():
     track = yaml.safe_load(args.track.read_text())
     write_map_loader_params(config / 'map/lanelet2_map_loader.param.yaml', args.out,
                             track['center_line_resolution_m'])
-    write_behavior_params(rc / 'behavior_path_planner.param.yaml', args.out, track['forward_path_length_m'])
+    write_behavior_params(rc / 'behavior_path_planner.param.yaml', args.out, track['forward_path_length_m'],
+                          args.planning_hz)
+    print(f"Behavior path planner {args.planning_hz:g} Hz | optimizer spacing "
+          f"{track['optimizer_point_interval_m']:g} m", flush=True)
     write_optimizer_params(rc / 'path_optimizer.param.yaml', args.out, track['optimizer_point_interval_m'])
     write_smoother_params(rc / 'velocity_smoother.param.yaml', args.out, track['dense_velocity_smoother_preview'])
     write_cornering_params(config, args.out, enabled=track.get('track1_cornering', False),

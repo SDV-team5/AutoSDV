@@ -80,3 +80,30 @@ with minimum steering radii from 0.88 to 1.45 m and three steering lags,
 v3.2 crossed the boundary in 15 of 27 runs, starting at 1.32 m.
 v3.3 stayed inside in all 27 runs. The car's actual steering radius,
 perception and localization remain unverified.
+
+### Measured geometry and planning simulations
+
+| Map | Width along 2476 | Main arc steering estimate | Time in box | Smallest box margin |
+|---|---:|---:|---:|---:|
+| v3.2 | 0.700 m | 14.10° | 28.10 s | 0.317 m |
+| v3.3 | 0.880–0.885 m | 13.06° | 28.26 s | 0.294 m |
+| v4.1 | 0.880–0.885 m | 13.06° | 28.30 s | 0.294 m |
+| v4.2 | 0.865–0.885 m | 13.06° | 28.26 s | 0.295 m |
+
+Steering assumes a 0.319 m wheelbase and bicycle kinematics. Timings use
+the 10 Hz behavior planner on a short simulated route with ideal localization.
+The wider turn trades about 2 cm of box margin for a larger radius.
+No footprint left the mapped road on the three new maps. The v4.2 run
+had no emergency stops. One v4.1 trial could not engage Auto. A slower
+simulation of v4.1 exited the box at 47.8 s and recorded emergency stops
+at 48.2 and 57.5 s with trajectory rate errors. The 15 Hz v3.3 experiment
+also suffered emergency stops and took 43.8 s in the box. Machine load
+varied between trials. Keep 10 Hz and check actual trajectory timestamps
+on the car before attributing a missed turn to planner frequency.
+
+In an exploratory check, 76 LiDAR frames sampled every 0.5 s from the
+December 19 mapping bag at 122–159.5 s had mean ICP inlier fractions of
+96.5% on v4.1 and 84.6% on v3.3 at 12 cm. The poses were fitted on v4.1
+and the frames contributed to the map. This tests consistency with the
+recording. It cannot establish whether opening the door prevents a wrong
+NDT match in another run.

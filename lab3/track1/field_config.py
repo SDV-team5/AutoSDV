@@ -37,7 +37,10 @@ def load_config(path=DEFAULT_CONFIG):
         raise ValueError(f'cannot read {path}: {exc}') from exc
     ranges = {'course_speed_mps': (0., 1.), 'max_speed_mps': (0., 3.), 'target_average_mps': (1., 3.),
               'obstacle_stop_margin_m': (.50, 2.)}
-    keys = {'car', 'pose_source', 'map', 'follow_line', 'staged', 'from_stage', 'through', 'zed_serial', *ranges}
+    if isinstance(data, dict):
+        data.setdefault('planning_hz', 10)  # keep existing launch files usable
+    keys = {'car', 'pose_source', 'map', 'follow_line', 'staged', 'from_stage', 'through', 'zed_serial',
+            'planning_hz', *ranges}
     if not isinstance(data, dict) or set(data) != keys:
         diff = keys.symmetric_difference(data) if isinstance(data, dict) else keys
         raise ValueError(f'{path}: missing or unknown settings {sorted(map(str, diff))}')
@@ -45,6 +48,8 @@ def load_config(path=DEFAULT_CONFIG):
         raise ValueError('car must be car_b or car_c')
     if data['pose_source'] not in POSE_SOURCES:
         raise ValueError('pose_source must be ndt or cuda_ndt')
+    if data['planning_hz'] not in (10, 15):
+        raise ValueError('planning_hz must be 10 or 15')
     if not isinstance(data['map'], str) or not data['map'].strip():
         raise ValueError('map must be a name or folder')
     for flag in ('follow_line', 'staged'):

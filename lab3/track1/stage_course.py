@@ -106,6 +106,7 @@ class Governor:
         self.rest = None
         self.start_time = None
         self.last = None
+        self.tail_cut = 0.
         self.ramp = APPROACH
         self.peak = 0.
         self.phase = 'hold'
@@ -157,20 +158,28 @@ class Governor:
             self.phase = 'bump' if s >= c.bump-BUMP_HALF else 'average'
             target = APPROACH
         elif s >= c.brake_end:
-            # Budget the final half second for stopping. Pace the last lane
-            # between 0.50 m/s and its local limit less tracking allowance.
+            # Budget the final half second for stopping. Reduce the request
+            # further when the car is still coasting above the finish pace.
             self.phase = 'finish'
             needed = max(0., c.finish-s)/max(.05, self.time_left-.5)
             target = min(max(SLOW, needed), max(0., c.limit(s)-.021))
+            # Carry excess coasting speed through the seam. The correction
+            # can only reduce the pace and decays below the finish speed.
+            self.tail_cut = max(0., min(.22, self.tail_cut + dt*.70*(abs(speed)-.54)))
+            target = max(.23, target-self.tail_cut-.25*max(0., abs(speed)-target))
         else:
-            # Allow 0.60 m and 350 ms for feedback lag before the 2417 seam.
-            remaining = max(0., c.brake_end-s-.60-.35*abs(speed))
-            # Settle below the finish-lane limit before entering it.
-            terminal = min(.47, c.limit(c.brake_end))
-            braking = math.sqrt(terminal**2 + 2*.74*remaining)
+            # Allow 0.84 m and 350 ms for feedback lag before the 2417 seam.
+            remaining = max(0., c.brake_end-s-.84-.35*abs(speed))
+            # Aim lower while the wheels are still fast. Ease back to the
+            # finish pace when the car has actually slowed down.
+            coast = .90*max(0., abs(speed)-.49)
+            terminal = min(max(.32, .47-coast), c.limit(c.brake_end))
+            braking = math.sqrt(terminal**2 + 2*.76*remaining)
             # Back off slightly once close to the peak to limit overshoot.
             reserve = .025 if self.max_speed > APPROACH and self.peak > self.max_speed-.10 else 0.
-            self.ramp = min(self.ramp+.95*dt, self.max_speed-reserve, abs(speed)+.30)
+            self.ramp = min(self.ramp+1.20*dt, self.max_speed-reserve, abs(speed)+.40)
             target = min(self.ramp, braking)
+            if remaining <= 0.:
+                self.tail_cut = min(.22, max(0., self.tail_cut + dt*.70*(abs(speed)-.53)))
             self.phase = 'brake' if braking < self.ramp else 'fast'
         return min(target, c.limit(s), self.max_speed)

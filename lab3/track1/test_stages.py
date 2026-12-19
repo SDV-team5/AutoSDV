@@ -120,6 +120,21 @@ def test_stationary_spin_and_stale_input():
         healthy(5.6, sample, sample, sample)
 
 
+def test_brake_correction_survives_crossing_into_2417(course):
+    g = Governor(course, 4, 4)
+    g.waiting = None
+    g.step(0., course.gates[4], .69)
+    for i in range(15):
+        assert g.step(19.+.05*i, course.brake_end-.6+.04*i, .8) <= course.limit(course.brake_end)
+    # A single slower wheel sample must not undo the coasting correction.
+    reduced = g.step(19.75, course.brake_end, .5)
+    assert 0. < reduced < .5
+    for i in range(1, 30):
+        restored = g.step(19.75+.05*i, course.brake_end+.017*i, .34)
+        assert reduced <= restored < course.limit(course.brake_end)
+    assert restored > .5
+
+
 def test_benchmark_uses_measured_speed_and_continuous_permission(course):
     # A constant 1 m/s to the bump, 2 m/s over a short section, then a stop.
     v = np.repeat([0., 1., 2., .5], [21, 220, 121, 600])
@@ -184,25 +199,29 @@ def test_time_budget_never_raises_a_lane_limit(course):
     assert Governor(course, 4, 4, target_average=1.1).key != g.key
 
 
-def test_v2_bag_one_peak_sample_and_recorded_settings(tmp_path, course):
+@pytest.mark.parametrize('mode', ['staged', 'rviz', 'short'])
+def test_v2_bag_one_peak_sample_and_recorded_settings(tmp_path, course, mode):
     rosbag = pytest.importorskip('rosbag2_py')
     import json
     from rclpy.serialization import serialize_message
     from autoware_vehicle_msgs.msg import VelocityReport
+    from autoware_internal_planning_msgs.msg import VelocityLimit
     from nav_msgs.msg import Odometry
     from std_msgs.msg import String
-    from benchmark import ODOM, STATUS_TOPIC, WHEEL, read_bag
+    from benchmark import ODOM, STATUS_TOPIC, WHEEL, LIMITS, read_bag
 
     path = tmp_path/'one_peak'
     writer = rosbag.SequentialWriter()
     writer.open(rosbag.StorageOptions(uri=str(path), storage_id='sqlite3'), rosbag.ConverterOptions('', ''))
     for name, typ in [(ODOM, 'nav_msgs/msg/Odometry'), (WHEEL, 'autoware_vehicle_msgs/msg/VelocityReport'),
-                      (STATUS_TOPIC, 'std_msgs/msg/String')]:
+                      (STATUS_TOPIC, 'std_msgs/msg/String'),
+                      *((key, 'autoware_internal_planning_msgs/msg/VelocityLimit') for key in LIMITS)]:
         writer.create_topic(rosbag.TopicMetadata(name=name, type=typ, serialization_format='cdr'))
     s = course.gates[4]-1.15
-    for i in range(600):
+    finish = course.finish - (.60 if mode == 'short' else 0.)
+    for i in range(0 if mode == 'staged' else 21, 600):
         stamp = 100_000_000_000+i*50_000_000
-        if i < 21 or s >= course.finish:
+        if i < 21 or s >= finish:
             v = 0.
         elif i < 241:
             v = 1.
@@ -210,11 +229,13 @@ def test_v2_bag_one_peak_sample_and_recorded_settings(tmp_path, course):
             v = 1.97 if i < 362 else .5
         if i == 270:
             v = 2.
-        if i == 19:
-            event = dict(stamp=stamp/1e9, key=course.key, event='permission', stage=4,
+        if mode != 'staged' or i == 19:
+            event = dict(stamp=stamp/1e9, key=course.key, event='permission', stage=4, mode='staged',
                          max_speed_mps=2.1, target_average_mps=1.1)
+            if mode != 'staged':
+                event.update(mode='rviz', event='sample', phase='fast' if 241 <= i < 362 else 'course')
             writer.write(STATUS_TOPIC, serialize_message(String(data=json.dumps(event))), stamp)
-        s = min(course.finish, s+.05*v)
+        s = min(finish, s+.05*v)
         odom = Odometry()
         odom.header.frame_id = 'map'
         odom.header.stamp.sec, odom.header.stamp.nanosec = divmod(stamp, 10**9)
@@ -223,7 +244,21 @@ def test_v2_bag_one_peak_sample_and_recorded_settings(tmp_path, course):
         wheel = VelocityReport(header=odom.header, longitudinal_velocity=v)
         writer.write(ODOM, serialize_message(odom), stamp)
         writer.write(WHEEL, serialize_message(wheel), stamp)
+        if i == 270:
+            for k, key in enumerate(LIMITS):
+                msg = VelocityLimit(stamp=odom.header.stamp, max_velocity=2.-.1*k)
+                writer.write(key, serialize_message(msg), stamp)
     del writer
     result = read_bag(path, course)
+    peaks = result['stage4_peaks_mps']
+    assert peaks['request'] == peaks['wheel'] == 2.
+    assert peaks['selected_limit'] == pytest.approx(1.8) and peaks['smoother_limit'] == pytest.approx(1.7)
+    if mode == 'short':
+        assert result['partial'] and not result['passed']
+        assert result['peak_mps'] == 2. and 'estimated_points_of_15' not in result
+        assert result['observed_avg_mps'] > 1.
+        return
+    assert result['mode'] == mode
+    assert ('permission' in result['checks']) == (mode == 'staged')
     assert result['passed'] and result['peak_points_of_10'] == 6.
     assert result['max_speed_mps'] == 2.1 and result['target_average_mps'] == 1.1

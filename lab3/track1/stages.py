@@ -14,6 +14,7 @@ from map_dir import map_directory
 from stage_course import Course, Governor, STATUS_TOPIC, STOPPED
 from field_config import CARS, DEFAULT_CONFIG, configured_map, load_config, select_car, select_serial
 from imu_check import verify
+from path_clear import subscribe
 
 
 def timestamp(stamp):
@@ -45,7 +46,7 @@ def healthy(now, odom, wheel, ndt):
     return x, y, yaw, speed
 
 
-def run(node, course, governor):
+def run(node, course, governor, margin):
     import rclpy
     from rclpy.qos import DurabilityPolicy, QoSProfile, qos_profile_sensor_data
     from autoware_adapi_v1_msgs.msg import MrmState
@@ -57,6 +58,7 @@ def run(node, course, governor):
     from autosdv_lab3.route import AdApi
 
     api = AdApi(node)
+    guard = subscribe(node, margin)
     latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
     latest = {}
     for key, typ, name, qos in [
@@ -86,7 +88,7 @@ def run(node, course, governor):
         msg.sender, msg.max_velocity = governor.key, float(value)
         request.publish(msg)
         status.publish(String(data=json.dumps(dict(stamp=timestamp(msg.stamp), key=course.key,
-            stage=governor.stage, through=governor.through, waiting=governor.waiting,
+            mode='staged', scan=guard.state, stage=governor.stage, through=governor.through, waiting=governor.waiting,
             phase=governor.phase, event=event, s=previous, limit_mps=value,
             max_speed_mps=governor.max_speed, peak_mps=governor.peak,
             target_average_mps=governor.target_average, average_mps=governor.average))))
@@ -184,6 +186,8 @@ def run(node, course, governor):
             else:
                 over_limit = None
             limit = governor.step(t, s, v)
+            if guard.hold(t, course.obstacle_zone(s), v):
+                limit, governor.phase = 0., 'obstacle hold'
             if not engaged and started and abs(v) >= STOPPED:
                 raise RuntimeError('unexpected motion before engagement')
             event = 'sample'
@@ -251,7 +255,7 @@ def main():
     node = rclpy.create_node('track1_stages')
     try:
         verify(node, car=car, drive=True, serial=serial)
-        run(node, course, governor)
+        run(node, course, governor, cfg.obstacle_stop_margin_m)
     except (ValueError, RuntimeError, KeyboardInterrupt) as exc:
         raise SystemExit(f'Staged run interrupted ({exc}). Check standstill and take manual control.')
     finally:

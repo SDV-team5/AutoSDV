@@ -1,10 +1,10 @@
 # Track 1 execution guide · Saturday, 19 December 2026
 
-Start with **Car C, v3.1, manual RC and continuous NDT**. Compare a second
-manual pass with NDT corrections withheld through the first left turn. Keep
-the same camera, start, speed and door positions for both passes. Save a
-separate bag for each. If stationary heading spins, resolve the IMU or
-mounting issue before testing the turn.
+Plain `./launch.sh` starts **Car C on v3.3** with continuous CUDA NDT.
+Use [regular RViz mode](#regular-rviz-run-without-enter) for manual pose
+and goal selection. For the open door select v4.1 or v4.2. Test localization
+under RC control on the selected map before driving in Auto. If stationary
+heading spins, resolve the IMU or mounting issue first.
 
 Edit [launch.yaml](../launch.yaml) at the repository root for the car,
 map, mode, stage range, NDT, ZED and speed settings. Each setting lists its
@@ -17,12 +17,12 @@ when achieved. See [the v2 checks](#5-final-challenge-v2).
 
 | Changes since `fcf5cd4` | What to select |
 |---|---|
-| v3.1 and v3.2 move the second parking stop 16 cm away from the wall and smooth the first left turn. | `--map v3.1` for the counterclockwise elevator loop or `--map v3.2` for clockwise. Bare `./launch.sh` still selects the draft. |
+| v3.1 and v3.2 move the second parking stop 16 cm away from the wall and smooth the first left turn. | `--map v3.1` for the counterclockwise elevator loop or `--map v3.2` for clockwise. v3.3 widens the clockwise loop. v4.1 and v4.2 add the open door. |
 | ZED camera and built-in IMU are selected together by chassis. | `zed_serial.car_c` is 51152367. Car B uses automatic selection. |
 | Car C uses zero fixed gyro offsets from this checkout. | Run `lab3/track1.sh imu-check` at rest after each start. Add `--drive` with the driving stack. |
 | The live launcher and manual NDT test share a matcher selection. | Set `pose_source: ndt` for Autoware CPU or `pose_source: cuda_ndt` for CUDA (default). |
 | A new manual test withholds NDT only at the first turn. | `lab3/track1.sh ndt-test --mode entry --map v3.1`. Always spell out the mode. Omitting it requests timed NDT shutdown. |
-| One route can cover multiple stages with Enter at each stop. | Pair `./launch.sh --staged` with one `lab3/track1.sh stages` terminal. Without `--staged` the field cap remains 0.50 m/s. |
+| One route can cover multiple stages with Enter at each stop. | Pair `./launch.sh --staged` with one `lab3/track1.sh stages` terminal. Regular mode uses the Stage 4 profile on a qualifying RViz route. |
 | Recorders include diagnostics. The Track 1 recorder includes stage permissions and speed limits too. | Use `lab3/record_track1.sh` for these tests. Use `benchmark` for a recorded Stage 4 attempt. |
 
 ## 1. Prepare the car
@@ -44,7 +44,7 @@ publisher and installed obstacle planner launch before driving. This
 command prepares the temporary files without starting ROS nodes.
 
 ```bash
-./launch.sh --dry-run --map v3.1 --follow-line --staged
+./launch.sh --dry-run
 ```
 
 Check for `vehicle_id:=car_c`, `ZED 51152367`, `gyro offsets 0/0/0` and an absolute path to
@@ -78,7 +78,7 @@ A fresh clone needs the
 ```bash
 colcon build --packages-select autosdv_speed_limit autosdv_launch --symlink-install
 source install/setup.bash
-./launch.sh --dry-run --map v3.1 --follow-line --staged
+./launch.sh --dry-run
 ```
 
 Record the commit from `git log` with each bag. The new staged map keys
@@ -86,14 +86,136 @@ are `track1-4ce771a8569c45a8f626` for v3.1 and `track1-1d0500a546958475f62c`
 for v3.2. These keys change if any of the four source map files change.
 The staged sender also includes the ceiling, course speed and average target.
 
+### Regular RViz run without Enter
+
+Plain `./launch.sh` uses **v3.3, Car C, CUDA NDT and the authored line**.
+Use v4.1 for the clockwise open-door test or v4.2 for counterclockwise.
+Set `map` in `launch.yaml` before starting or pass the same `--map` to launch,
+check-planning and benchmark. See [v4 registration and poses](../lab3/track1/OPEN_DOOR.md).
+Both v4 maps use a registered subset of the new scan. Keep the door open
+and check localization under manual RC first. Use only the selected map's poses.
+
+Run from a fresh sourced shell per terminal. These commands assume v3.3
+in the YAML. For an open-door test set `map: v4.1` or `map: v4.2` and use
+that version for the bag name and benchmark in B.
+
+```bash
+# A. Leave Auto off at startup.
+./launch.sh --dry-run
+./launch.sh
+```
+
+Check A for `RViz goal mode | no Enter` and the 2 m/s ceiling.
+The installed speed node may mention staged control and waiting at zero.
+The launcher supplies its requests automatically in this mode.
+Keep A running. Do not run the separate stages terminal in RViz mode.
+
+```bash
+# B. Start a separate bag for each attempt before setting the pose.
+MAP=v3.3
+BAG="../bags/$MAP-auto-$(date +%Y%m%d-%H%M%S)"
+lab3/record_track1.sh "$BAG"
+```
+
+```bash
+# C. With the car stationary and stack ready, check each result before continuing.
+lab3/track1.sh imu-check --drive
+lab3/track1.sh check-planning
+lab3/track1.sh live-log --hz 5
+```
+
+1. Clear the old route with Auto off. Initialize at the actual rear axle
+   using **2D Pose Estimate**. Confirm scan alignment and steering direction.
+   After any lift or repositioning, repeat initialization and set a fresh route.
+2. For Stage 4 alone, place the car on 2396 about 1.15 m before 2385.
+   On v3.3 use **(−19.90, 25.41), +26°**. On v4 use **(−20.06, 25.07), +27°**.
+   A run starting earlier can use the same goal. Set **2D Goal Pose** on
+   2417 near **(6.77, 24.44), −2.4°** on v3 or **(6.62, 24.59), −1.4°**
+   on v4. Angles are relative to map +X.
+3. Check that the route ends **2385 → 2410 → 2417**. Inspect the whole
+   path. Keep a spotter, manual override and clear stopping space. Engage
+   Auto manually only after checking the route and localization. There are
+   no stage prompts. The two mapped parking stops remain active.
+4. The usual limit is 0.50 m/s with lower caps on bends. The Stage 4
+   approach rises to 0.69 m/s, then 1.00 m/s over the bump. The fast phase
+   ramps toward 2.00 m/s (7.2 km/h) on 2410 and trims 0.025 m/s near
+   the peak. It brakes before 2417. Watch the measured wheel speed.
+   The cap limits requests. The car can overshoot. Intervene on drift,
+   sustained overspeed, missing topics, MRM or unexpected motion.
+5. Keep B recording at least one second after the stop. Stop B with Ctrl+C
+   before closing A. Run the following in B.
+
+```bash
+ros2 bag info "$BAG"
+lab3/track1.sh benchmark --map "$MAP" "$BAG" --out "$BAG-stage4.json"
+```
+
+Read `full_avg_mps`, `peak_mps` (wheel report), `checks` and
+`stage4_peaks_mps`. Follow the speed from request to default limit,
+selected limit, smoother, follower, final command and wheel. These peaks
+can occur at different times. Compare the corresponding live-log rows to
+locate a bottleneck. If the stop falls outside 0.30 m of the benchmark goal
+or the run is incomplete, the script reports available diagnostics and
+returns failure. An observed partial average is not a score.
+
+### Obstacle stop and restart
+
+First test with a stationary, visible soft target and a clear exclusion
+area. Keep people out of the path. Measure the actual bumper clearance.
+The native planner requests 0.65 m and retains the nearest stop across
+short detection gaps. In the straight from 2355 up to 2365, a second
+check looks at base-frame LiDAR points before clustering. With the
+default settings it checks up to 1.19 m from the rear axle, within
+±0.47 m laterally and 0.08–1.60 m above base_link. It can stop earlier
+than the native planner.
+
+An occupied, stale or incomplete scan requests zero. During `obstacle hold`
+watch `forward scan` in live-log. A remaining edge, a missing scan or
+motion restarts the clear interval. Verify no creep when moving the target
+partway out, then remove it completely. Release requires standstill and
+1.5 s of clear, sufficiently populated scans. Autoware can keep its own
+stop longer. Occlusion, low objects and sparse returns still require human
+supervision. If it stays stopped, check the cloud frame, timestamps, forward
+returns and planner stop factors before retrying.
+
+### Planner verification
+
+The installed map loader defaults to 5.0 m. The field launch sets
+`center_line_resolution` to **0.10 m**. Explicit OSM centerlines remain
+authored geometry. On 2476 their nodes are 0.153 m apart in v3.3 and v4.
+Behavior path input and output use 0.10 m. The motion optimizer uses
+0.20 m. The 0.50 m `common.output_delta_arc_length` in the behavior
+planner is a separate setting.
+
+Use `planning_hz: 10` initially. For a controlled comparison set 15 and
+restart. The MPC control period stays at 0.03 s. Its 50 prediction steps
+at 0.10 s give a nominal 5 s preview with a 2 m minimum prediction length
+in the follow-line profile. Monitor actual trajectory Hz separately. Low
+trajectory rate can block Auto even with a 10 Hz path. The read-only
+`check-planning` compares the active loader files, map-specific speed
+settings, obstacle parameters and planner values. The direct checks are
+
+```bash
+ros2 param get /map/lanelet2_map_loader center_line_resolution
+ros2 param get /planning/scenario_planning/lane_driving/behavior_planning/behavior_path_planner planning_hz
+ros2 topic hz /planning/scenario_planning/trajectory
+```
+
+For a separate offline comparison, run the following with the car stack
+stopped. Repeat with `--planning-hz 15` and a separate output directory.
+The simulator reads back the active rate before moving. This through-route
+test keeps a fixed 0.50 m/s maximum and checks turns and stops. Use the
+bag benchmark above for actual Stage 4 speeds.
+
+```bash
+lab3/track1.sh ros-sim --field --follow-line --map v3.3 --planning-hz 10 --out /tmp/v33-hz10
+```
+
 ### Selecting a run
 
-The checked-in defaults leave plain `./launch.sh` on the draft, at 0.50 m/s
-without stage prompts. For the Saturday staged run set `map: v3.1`,
-`follow_line: true` and `staged: true` in the YAML, or use the explicit
-commands in section 4. Set `from_stage: 4` and `through: 4` for a speed-only
-attempt. With a staged YAML, the two commands are `./launch.sh` in A and
-`lab3/track1.sh stages` in D. Leave the recorder and monitor running.
+To use terminal permissions, add `--staged` and follow section 4. Set
+`from_stage: 4` and `through: 4` for a staged speed-only attempt.
+For that workflow, use `check-planning --staged` with the same map.
 
 - Command-line flags override the file. Pass the same `--car` to launch and
   stages if overriding the file. Use `--car car_b` only for a physical B
@@ -321,7 +443,7 @@ lab3/track1.sh stages --map v3.1 --from-stage 1 --through 4
 
 **For Stage 4 alone**, use the same A, B and C commands. Start the rear
 axle about 1.15 m before 2385, near **(−19.90, 25.41)** with heading
-**+26°** from map +X on both v3 maps. Initialize at the actual pose.
+**+26°** from map +X on all v3 maps. Initialize at the actual pose.
 Run only this stages command in D.
 
 ```bash
@@ -356,7 +478,7 @@ lab3/track1.sh benchmark --map v3.1 "$BAG" --out "$BAG-stage4.json"
 Read `full_avg_mps`, `average_margin_mps`, `met_target`, `peak_mps` and
 `estimated_points_of_15`. Check `checks`, `stage4_peaks_mps` and `reason`
 for failures. The bag carries the run's ceiling and target. Missing permission
-or coverage fails grading. For v3.2 change every map argument and bag label.
+or coverage fails grading. For other maps change every map argument and bag label.
 The older v3.1/v3.2 filenames stayed the same but their map hashes changed.
 
 **Known test limits.** The short v3.1 MPC test stayed on the road but
@@ -380,12 +502,23 @@ our 1.05 m/s target. It measures from crossing into 2385 until the first
 measured stop near the inset goal in 2417. The approach-to-bump average
 is diagnostic. Check the physical timing marks against the map.
 
-**Allow for a narrow margin on the first run.** The [48 RC simulations](../lab3/track1/FIELD_REPORT.md#final-challenge-v2-rehearsal)
+**Allow for a narrow margin.** The earlier [48 RC simulations](../lab3/track1/FIELD_REPORT.md#final-challenge-v2-rehearsal)
 averaged 1.010–1.019 m/s with measured peaks of 1.981–1.993 m/s.
 They cleared the official average but missed our 1.05 target and earned
 zero peak points. Keep the 2.0 m/s ceiling for the first trial. Inspect the
 bag's `average_margin_mps` and `peak_mps` before judging performance.
 The benchmark reports a failed peak check even when the average qualifies.
+
+**The December 19 simulation missed the speed targets.** A v3.3 straight-only
+Autoware test used the field integral gain and applied the RViz speed profile
+to simulated odometry. The request and control command reached 2.00 m/s.
+Simulated wheel feedback peaked at 1.90 m/s. The estimated average up to
+the first wheel stop was 0.99 m/s. Autoware reported arrival 0.59 m short
+of the inset goal, so the bag benchmark would reject this result. The new
+braking profile reserves 0.84 m plus 350 ms of travel before lanelet 2417.
+The car model still briefly reached 0.65 m/s inside its 0.56 m/s limit.
+Keep the first test supervised. This simulator uses a different motor model
+from Car C. Use the actual bag before changing actuator gains or the ceiling.
 
 ## Other launch options
 
@@ -402,4 +535,4 @@ The benchmark reports a failed peak check even when the average qualifies.
   instead. Keep replay isolated from any live stack.
 - The [timed NDT test](../lab3/README.md#timed-ndt-test) still offers
   `baseline`, `shadow` and `off` with `--after 10`. Entry uses the map
-  instead of a timer. It accepts v3.1 and v3.2 only.
+  instead of a timer. It accepts v3.1 through v3.3, v4.1 and v4.2.

@@ -60,12 +60,14 @@ def use_simulator_clock(node, remote):
     print(f'{remote}: use_sim_time changed from false to true', flush=True)
 
 
-def verify_goal_planner(node, centerline_goals, forward_length):
+def verify_goal_planner(node, centerline_goals, forward_length, planning_hz=None):
     from rcl_interfaces.srv import GetParameters
     remote = '/planning/scenario_planning/lane_driving/behavior_planning/behavior_path_planner'
     names = ['launch_modules']
     if forward_length is not None:
         names.append('forward_path_length')
+    if planning_hz is not None:
+        names.append('planning_hz')
     response = parameter_call(node, remote, GetParameters, 'get_parameters', GetParameters.Request(names=names))
     modules = response.values[0].string_array_value
     enabled = 'autoware::behavior_path_planner::GoalPlannerModuleManager' in modules
@@ -77,6 +79,11 @@ def verify_goal_planner(node, centerline_goals, forward_length):
         if actual != forward_length:
             raise RuntimeError(f'expected forward_path_length={forward_length} m, got {actual} m')
         confirmation += f', forward_path_length={actual:g} m'
+    if planning_hz is not None:
+        actual = response.values[-1].double_value
+        if actual != planning_hz:
+            raise RuntimeError(f'expected planning_hz={planning_hz}, got {actual}')
+        confirmation += f', planning_hz={actual:g}'
     print(confirmation, flush=True)
 
 
@@ -151,7 +158,7 @@ def planner_stack(log_path):
 
 
 def drive(node, stack, rows, command_trace, planner_log, marked=None, plan_trace=None, field=False,
-          emergency_events=None):
+          emergency_events=None, planning_hz=None):
     from autoware_adapi_v1_msgs.msg import MrmState
     from autoware_control_msgs.msg import Control
     from autoware_vehicle_msgs.msg import VelocityReport
@@ -332,7 +339,8 @@ def drive(node, stack, rows, command_trace, planner_log, marked=None, plan_trace
             raise RuntimeError(f"expected sim actuator ki_speed={marked['sim_ki_speed']}, got {actual}")
         print(f'Confirmed MTK sim actuator ki_speed={actual:g}', flush=True)
     if marked and (marked.get('centerline_goals') is True or 'forward_path_length_m' in marked):
-        verify_goal_planner(node, field or marked.get('centerline_goals') is True, marked.get('forward_path_length_m'))
+        verify_goal_planner(node, field or marked.get('centerline_goals') is True,
+                            marked.get('forward_path_length_m'), planning_hz)
     if field:
         from rcl_interfaces.srv import GetParameters
         remote = '/planning/scenario_planning/lane_driving/behavior_planning/behavior_velocity_planner'
@@ -440,6 +448,7 @@ def main():
     ap.add_argument('--map', type=map_directory, help='draft, v2.1, v2.1-trial, v2.2, v3.0, v3.1, v3.2, v3.3, v4.1, v4.2 or an MTK map directory')
     ap.add_argument('--field', action='store_true', help='one through route, mapped stops and 0.50 m/s cap (requires --map)')
     ap.add_argument('--follow-line', action='store_true', help='check the authored line and slow tight bends (requires --field)')
+    ap.add_argument('--planning-hz', type=int, choices=(10, 15), help='behavior path planner rate for a marked map')
     ap.add_argument('--rviz', action='store_true', help='show the route and simulated vehicle in RViz')
     ap.add_argument('--web-addr', default='127.0.0.1:8095', help='play_launch web listener inside this container')
     ap.add_argument('--domain', type=int, default=68, choices=range(1, 102), metavar='1..101')
@@ -473,6 +482,8 @@ def main():
     defaults = ROOT / 'src/launcher/autosdv_launch/config/planning_rc/velocity_smoother.param.yaml'
     smoother = write_smoother_params(defaults, out, marked and marked.get('dense_velocity_smoother_preview'))
     launch_args = []
+    if args.planning_hz and not (marked and 'forward_path_length_m' in marked):
+        ap.error('--planning-hz requires --map with a behavior planning profile')
     if marked and 'sim_ki_speed' in marked:
         gain = marked['sim_ki_speed']
         if not math.isfinite(gain) or gain <= 0:
@@ -495,7 +506,8 @@ def main():
     if marked and 'forward_path_length_m' in marked:
         defaults = ROOT / 'src/launcher/autosdv_launch/config/planning_rc/behavior_path_planner.param.yaml'
         try:
-            planner_file = write_behavior_params(defaults, out, float(marked['forward_path_length_m']))
+            planner_file = write_behavior_params(defaults, out, float(marked['forward_path_length_m']),
+                                                 args.planning_hz)
         except ValueError as error:
             ap.error(str(error))
         launch_args.append(f'rc_behavior_path_param_path:={planner_file}')
@@ -536,7 +548,7 @@ def main():
                 plans = csv.writer(path_log)
                 plans.writerow(('sim_s', 'trajectory_stamp_s', 'point', 'x', 'y', 'target_speed_mps'))
                 drive(node, stack, rows, commands, planner_log, marked, plans, field=args.field,
-                      emergency_events=emergency_events)
+                      emergency_events=emergency_events, planning_hz=args.planning_hz)
         if marked:
             report = assess_marked(rows, marked, track, field=args.field)
         else:

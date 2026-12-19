@@ -48,8 +48,9 @@ when several cameras are connected.
 
 The computer labelled B is on the C chassis. Edit the commented
 [launch.yaml](../launch.yaml) before the session. Both `./launch.sh` and
-`lab3/track1/run.sh` select `car_c`, CUDA NDT and a requested 1.8 km/h
-(0.50 m/s) cap by default. The physical chassis selects `car_b` or `car_c`.
+`lab3/track1/run.sh` select `car_c`, CUDA NDT, v3.3 and RViz goal mode.
+The normal ceiling is 0.50 m/s. A qualifying Stage 4 route can request up
+to 2.0 m/s after the bump. The physical chassis selects `car_b` or `car_c`.
 They refuse a conflicting `FIELD_CAR`. Set `pose_source: ndt` for CPU or
 `pose_source: cuda_ndt` for GPU. The mapping launcher always uses
 `car_c` and `record_map.sh` records the active sensors. The marked draft
@@ -81,17 +82,21 @@ Inspect `metrics.json`, `trace.csv`, `trajectory.csv`, `control.csv` and `stack.
 in the run directory. The kinematic bench below uses a separate scripted tracker.
 
 Use the same map name in the simulator, replay or live launcher. Omitting
-`--map` from the field launcher keeps the marked draft. No script edits are needed.
+`--map` uses the selection from `launch.yaml`. Run `lab3/track1.sh check-planning`
+with matching options after the stack starts to verify a staged or RViz profile.
 
 | Name | Folder | Lanelets after bay 2 | Launch in manual mode |
 |---|---|---|---|
-| `draft` | `lab3/maps/track1-marked-draft` | 2177 → 2170 → 2222 | `./launch.sh` |
+| `draft` | `lab3/maps/track1-marked-draft` | 2177 → 2170 → 2222 | `./launch.sh --map draft` |
 | `v2.1` | `lab3/maps/track1-v2.1` | 2427 → 2424 → 2438 | `./launch.sh --map v2.1` |
 | `v2.1-trial` | `lab3/maps/track1-v2.1-trial` | Same diagonal, revised elevator loop | Offline trial below |
 | `v2.2` | `lab3/maps/track1-v2.2` | 2579 → 2529 → 2543 | `./launch.sh --map v2.2` |
 | `v3.0` | `lab3/maps/track1-v3.0` | v2.1-trial on the December 14 point cloud | `./launch.sh --map v3.0` |
 | `v3.1` | `lab3/maps/track1-v3.1` | Moved 2157, circular counterclockwise loop | `./launch.sh --map v3.1` |
 | `v3.2` | `lab3/maps/track1-v3.2` | Same parking, clockwise loop | `./launch.sh --map v3.2` |
+| `v3.3` | `lab3/maps/track1-v3.3` | Wider clockwise loop, original scan | `./launch.sh` |
+| `v4.1` | `lab3/maps/track1-v4.1` | Wider clockwise loop, open door | `./launch.sh --map v4.1` |
+| `v4.2` | `lab3/maps/track1-v4.2` | Wider counterclockwise loop, open door | `./launch.sh --map v4.2` |
 
 For example, run `lab3/track1.sh ros-sim --field --map v2.1 --out tmp/track1`
 or `lab3/replay.sh --track1 --map v2.2`. The v2 proposals use a different
@@ -102,7 +107,15 @@ The proposals are for testing. None is cleared for autonomous use.
 
 ### Stage permissions and speed control
 
-The staged protocol works with v3.1 and v3.2. See the [map comparison and
+**Regular mode** uses your RViz pose, goal and manual Auto engagement without
+Enter. Use [the field steps](../exec_guide/README.md#regular-rviz-run-without-enter)
+and [the correct map poses](track1/OPEN_DOOR.md). Approach 2385 from
+2396 and set the goal on 2417 for Stage 4. A short goal on 2410 or a
+start beyond the bump keeps the ordinary cap. Stale wheel, odometry or NDT
+data requests zero. The Stage 3 LiDAR stop hold and Stage 4 profile are
+available on v3.1, v3.2, v3.3, v4.1 and v4.2. Other maps retain a fixed cap.
+
+**Optional staged mode** uses the same five maps and still requires Enter. See the [map comparison and
 test limits](track1/FIELD_REPORT.md#december-15-staged-runs). Use a built
 workspace and run `source install/setup.bash` from the AutoSDV root in each
 terminal. No submodule pins changed. Check the installed speed and launch packages
@@ -127,7 +140,7 @@ Use the same `--config FILE` for both terminals if using a copy of the settings.
 5. Stop the recorder after at least one second at the finish. Grade the bag with
    `lab3/track1.sh benchmark --map v3.1 ../bags/staged-v31-run1 --out /tmp/stage4.json`.
 
-Use v3.2 consistently in all terminals for clockwise travel. Set `--through 2` to
+For clockwise travel use v3.2, v3.3 or v4.1 consistently in all terminals. Set `--through 2` to
 end after the loop. For a Stage 4 attempt alone use `--from-stage 4 --through 4`
 with the rear axle 0.4–2.4 m before 2385 on 2396, aligned with the route.
 Stages 2 and 3 use the same start window relative to their gates. Stage 1 starts
@@ -161,9 +174,10 @@ The v2 benchmark reports the first-section average, bump range, measured peak,
 overall average, speed points and finish error. The scoring threshold is
 1 m/s across Stage 4. Any peak below 2 m/s earns zero peak points.
 See [v2 scoring](../exec_guide/README.md#5-final-challenge-v2). Compare the
-default limit, selected limit, command and odometry peaks in `stage4_peaks_mps`
-to see where speed is being limited. It checks permission,
-standstill, lane limits, continuity and pose consistency. Missing evidence or a
+request, default, selected and smoother limits, follower, command, wheel and odometry peaks in `stage4_peaks_mps`
+to see where speed is being limited. It checks standstill at the finish,
+lane limits, continuity and pose consistency. Staged mode also checks the
+permission and initial stop. RViz mode checks the recorded fast phase and map key. Missing evidence or a
 failed check gives a nonzero exit code. Record one attempt per bag. Earlier bags
 lack the permission events. For a longitudinal simulation use
 `lab3/track1.sh stage-bench --map v3.1 --variant all --out /tmp/plant.json`.
@@ -192,16 +206,16 @@ For a simulation with the through route, use
 `lab3/track1.sh ros-sim --field --map v2.1-trial --follow-line --out tmp/track1`.
 Compare against the same command without `--follow-line` and against `--map v2.1`.
 The optional mode is also recognized by `launch.sh`. It does not engage the car.
-The default launch stays on the draft with its existing settings.
+The default launch enables this profile on v3.3.
 
-The mode accepts the v2 proposals, the elevator trial and all v3 maps. It requires a
+The mode accepts the v2 proposals, the elevator trial and all v3 and v4 maps. It requires a
 single continuous chain of explicit centerlines, which the draft lacks on its last
 straight. It checks the modeled steering angle and samples the vehicle footprint
 against the local road. It writes a private copy of the map with lower limits
 on tight curves, uses the [tracking profile](track1/follow_line.yaml), and
 keeps stop signs, the obstacle planner, steering constraints and emergency
 handling active. The speed requests are 0.35 m/s on tight bends and at most
-0.50 m/s elsewhere unless staged speed control is selected. Measured speed can overshoot. The extra simulator check
+0.50 m/s elsewhere outside the Stage 4 profile. Measured speed can overshoot. The extra simulator check
 fails a follow-line run if emergency stops are observed.
 
 To compare the geometry and lane speed limits without ROS, run this from the

@@ -9,11 +9,14 @@ import yaml
 from map_dir import map_directory
 from challenge import peak_points
 from stage_course import APPROACH, BUMP_HALF, Course, MAX_SPEED, STATUS_TOPIC, STOPPED
-from autosdv_speed_limit.speed_limit import SELECTED_TOPIC, TOPIC, track1_ceiling
+from autosdv_speed_limit.speed_limit import SELECTED_TOPIC, STAGE_REQUEST, TOPIC, track1_ceiling
 
 ODOM = '/localization/kinematic_state'
 WHEEL = '/vehicle/status/velocity_status'
 COMMAND = '/control/command/control_cmd'
+FOLLOWER = '/control/trajectory_follower/control_cmd'
+LIMITS = {STAGE_REQUEST: 'request', TOPIC: 'default_limit', SELECTED_TOPIC: 'selected_limit',
+          '/planning/scenario_planning/current_max_velocity': 'smoother_limit'}
 GAP = .25
 
 
@@ -56,9 +59,12 @@ def grade(course, poses, wheels, events):
     grants = [e for e in events if e.get('event') == 'permission' and e.get('stage') == 4
               and e.get('key') == course.key]
     grant = grants[0]['stamp'] if len(grants) == 1 else None
+    rviz = [e for e in events if e.get('mode') == 'rviz' and entry-GAP <= e['stamp'] <= t[-1]]
+    using_rviz = bool(rviz) and not any(e.get('event') == 'permission' for e in events)
     # Preserve the settings used on the car even if launch.yaml changes after recording.
-    ceiling = track1_ceiling(grants[0].get('max_speed_mps', MAX_SPEED)) if grant is not None else MAX_SPEED
-    target = grants[0].get('target_average_mps') if grant is not None else None
+    settings = rviz[0] if using_rviz else grants[0] if grant is not None else {}
+    ceiling = track1_ceiling(settings.get('max_speed_mps', MAX_SPEED))
+    target = settings.get('target_average_mps')
     if target is not None and (type(target) not in (int, float) or not 1. <= target <= 3.):
         raise ValueError('invalid average target in permission')
     before = min(grant, entry) if grant is not None else entry
@@ -76,7 +82,7 @@ def grade(course, poses, wheels, events):
     if not len(ends):
         raise ValueError('no measured stop within 0.30 m of the Stage 4 goal')
     end = tw[ends[0]]
-    begin = tw[stops[-1]]-.5 if len(stops) else entry
+    begin = tw[stops[-1]]-.5 if len(stops) and not using_rviz else entry
     active = (tw >= entry) & (tw <= end)
     at_bump = active & (abs(sw-course.bump) <= BUMP_HALF)
     high = active & (sw >= course.fast) & (sw < course.brake_end)
@@ -109,10 +115,19 @@ def grade(course, poses, wheels, events):
         slowed_down=v[tail].min() < v[high].max() and v[tail].max() <= course.limit(course.finish)+.05,
         lane_limits=all(v[i] <= course.limit(sw[i])+.05 for i in np.flatnonzero(active)),
         stopped_at_goal=hold(tw, final & (tw <= end+.75)) >= .5)
+    if using_rviz:
+        # RViz mode has no terminal permission or compulsory pre-start stop.
+        del checks['permission'], checks['stopped_before_start']
+        samples = [e for e in rviz if e['stamp'] <= end]
+        checks['rviz_profile'] = (
+            any(e.get('phase') == 'fast' for e in samples)
+            and all(e.get('key') == course.key and e.get('max_speed_mps') == ceiling
+                    and e.get('target_average_mps') == target for e in samples))
     checks = {key: bool(value) for key, value in checks.items()}
     evidence = checks['coverage'] and checks['pose_consistency']
     slowdown = 5 if checks['segment_average'] and checks['slowed_down'] else 0
-    return dict(passed=all(checks.values()), checks=checks, approach_m=float(leg),
+    return dict(passed=all(checks.values()), checks=checks, mode='rviz' if using_rviz else 'staged',
+                approach_m=float(leg),
                 approach_s=bump-entry, approach_avg_mps=average, peak_mps=peak,
                 bump_range_mps=[float(v[at_bump].min()), float(v[at_bump].max())],
                 max_speed_mps=ceiling, peak_points_of_10=points if evidence else None,
@@ -132,34 +147,34 @@ def read_bag(path, course):
     reader = rosbag2_py.SequentialReader()
     reader.open(rosbag2_py.StorageOptions(uri=str(path), storage_id=meta['storage_identifier']),
                 rosbag2_py.ConverterOptions('', ''))
-    names = [ODOM, WHEEL, STATUS_TOPIC, TOPIC, SELECTED_TOPIC, COMMAND]
+    names = [ODOM, WHEEL, STATUS_TOPIC, *LIMITS, FOLLOWER, COMMAND]
     types = {i.name: get_message(i.type) for i in reader.get_all_topics_and_types() if i.name in names}
     if not {ODOM, WHEEL} <= types.keys():
         raise ValueError('bag requires map odometry and vehicle velocity reports')
     reader.set_filter(rosbag2_py.StorageFilter(topics=names))
     poses, wheels, events = [], [], []
-    diagnostics = dict(default_limit=[], selected_limit=[], commanded=[], odometry=[])
+    diagnostics = {name: [] for name in (*LIMITS.values(), 'follower', 'commanded', 'odometry', 'wheel')}
     while reader.has_next():
         topic, data, received = reader.read_next()
         msg = deserialize_message(data, types[topic])
-        if topic in (TOPIC, SELECTED_TOPIC, COMMAND):
+        if topic in LIMITS or topic in (FOLLOWER, COMMAND):
             stamp = msg.stamp
             t = stamp.sec + stamp.nanosec*1e-9 or received*1e-9
-            if topic == COMMAND:
-                diagnostics['commanded'].append((t, msg.longitudinal.velocity))
+            if topic in LIMITS:
+                diagnostics[LIMITS[topic]].append((t, msg.max_velocity))
             else:
-                key = 'default_limit' if topic == TOPIC else 'selected_limit'
-                diagnostics[key].append((t, msg.max_velocity))
+                diagnostics['commanded' if topic == COMMAND else 'follower'].append((t, msg.longitudinal.velocity))
             continue
         if topic == STATUS_TOPIC:
             event = json.loads(msg.data)
-            if event['event'] != 'sample':
+            if event['event'] != 'sample' or event.get('mode') == 'rviz':
                 events.append(event)
             continue
         stamp = msg.header.stamp
         t = stamp.sec + stamp.nanosec*1e-9
         if topic == WHEEL:
             wheels.append((t, msg.longitudinal_velocity))
+            diagnostics['wheel'].append(wheels[-1])
         else:
             if msg.header.frame_id != 'map':
                 raise ValueError(f'expected odometry in map frame, got {msg.header.frame_id}')
@@ -167,13 +182,39 @@ def read_bag(path, course):
             s, dist = course.project(p.x, p.y)
             poses.append((t, s, dist))
             diagnostics['odometry'].append((t, msg.twist.twist.linear.x))
-    report = grade(course, poses, wheels, events)
-    times, progress, _ = np.asarray(poses).T
-    start = crossing(times, progress, course.gates[4])
-    end = start+report['elapsed_s']
+    if not poses:
+        raise ValueError('no map poses')
+    times, progress, errors = np.asarray(poses).T
+    try:
+        report = grade(course, poses, wheels, events)
+        start = crossing(times, progress, course.gates[4])
+        end = start+report['elapsed_s']
+    except ValueError as exc:
+        # A partial RViz run can still diagnose limits. Never award it a grade.
+        indices = np.flatnonzero((progress >= course.gates[4]) & (errors <= .32))
+        if not len(indices):
+            raise
+        start, end = times[indices[[0, -1]]]
+        report = dict(passed=False, reason=str(exc), partial=True)
+        # An RViz goal can produce an early stop. Report the observed interval
+        # separately, without counting it as full Stage 4 coverage.
+        if (len(indices) > 1 and end > start and np.all(np.diff(indices) == 1)
+                and np.all(np.diff(times) > 0) and np.diff(times[indices]).max() <= GAP
+                and np.all(np.diff(progress[indices]) >= -.08)
+                and np.all(np.diff(progress[indices]) <= .10+3.3*np.diff(times[indices]))):
+            # Exclude the parked recording tail if the controller stops short in 2417.
+            stop = next((t for t, v in wheels if start <= t <= end and abs(v) < STOPPED
+                         and np.interp(t, times, progress) >= course.brake_end), end)
+            if stop > start:
+                end = stop
+                report['observed_distance_m'] = float(np.interp(end, times, progress)-progress[indices[0]])
+                report['observed_elapsed_s'] = float(end-start)
+                report['observed_avg_mps'] = report['observed_distance_m']/report['observed_elapsed_s']
     report['stage4_peaks_mps'] = {
         key: max((abs(value) for t, value in samples if start <= t <= end and np.isfinite(value)),
                  default=None) for key, samples in diagnostics.items()}
+    if report.get('partial'):
+        report['peak_mps'] = report['stage4_peaks_mps']['wheel']
     return report
 
 

@@ -297,6 +297,19 @@ def test_goal_planner_and_horizon_readback(monkeypatch, centerline, requested, e
             ros_sim.verify_goal_planner(None, centerline, requested)
 
 
+def test_simulator_rejects_wrong_planning_rate(monkeypatch):
+    srv = SimpleNamespace(GetParameters=SimpleNamespace(Request=SimpleNamespace))
+    monkeypatch.setitem(sys.modules, 'rcl_interfaces.srv', srv)
+    def get_rate(node, remote, service, method, request):
+        assert request.names == ['launch_modules', 'forward_path_length', 'planning_hz']
+        return SimpleNamespace(values=[SimpleNamespace(string_array_value=['static']),
+                                       SimpleNamespace(double_value=7.), SimpleNamespace(double_value=10.)])
+    monkeypatch.setattr(ros_sim, 'parameter_call', get_rate)
+    ros_sim.verify_goal_planner(None, True, 7., 10)
+    with pytest.raises(RuntimeError, match='planning_hz'):
+        ros_sim.verify_goal_planner(None, True, 7., 15)
+
+
 @pytest.fixture
 def marked_track():
     return yaml.safe_load((ros_sim.ROOT / 'lab3/maps/track1-marked-draft/track.yaml').read_text())

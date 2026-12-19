@@ -27,10 +27,10 @@ extra=(
     /localization/pose_estimator/initial_to_result_relative_pose
     /localization/pose_twist_fusion_filter/pose_instability_detector/debug/diff_pose
     /perception/object_recognition/{detection/objects,detection/irregular_object/objects,tracking/objects,objects}
-    /perception/obstacle_segmentation/pointcloud
+    /perception/obstacle_segmentation/pointcloud /sensing/lidar/concatenated/pointcloud
     /planning/scenario_planning/lane_driving/behavior_planning/{path_with_lane_id,path}
     /planning/scenario_planning/lane_driving/motion_planning/{path_smoother/path,path_optimizer/trajectory}
-    /planning/scenario_planning/{lane_driving/trajectory,current_max_velocity}
+    /planning/scenario_planning/{lane_driving/trajectory,current_max_velocity,max_velocity_candidates}
     /planning/scenario_planning/status/stop_reasons /planning/trajectory
     /planning/planning_factors/{stop_line,obstacle_stop,obstacle_slow_down,obstacle_cruise,goal_planner}
     /planning/planning_validator/validation_status /control/control_validator/validation_status

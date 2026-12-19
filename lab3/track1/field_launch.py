@@ -47,16 +47,20 @@ def main():
 
     staged = cfg.staged if args.staged is None else args.staged
     follow = cfg.follow_line if args.follow_line is None else args.follow_line
+    track = yaml.safe_load((folder/'track.yaml').read_text())
+    if args.follow_line is None and track.get('stage_protocol') != 1 and (args.map or cfg.map == 'draft'):
+        follow = False
+    rviz_speed = not staged and track.get('stage_protocol') == 1
     params = Path(tempfile.mkdtemp(prefix='track1-field.'))
     tool = ROOT / 'lab3/track1.sh'
-    speed_file = params / ('track1_stages.yaml' if staged else 'track1_field.yaml')
+    speed_file = params / ('track1_stages.yaml' if staged or rviz_speed else 'track1_field.yaml')
     slow = min(cfg.course_speed_mps, cfg.max_speed_mps)
     print(f'Track 1 {car} | {folder} | ZED {serial or "auto"} | pose_source:={pose_source} | '
           f'follow_line={follow} | staged={staged}\n'
           f'Course {slow:g} m/s | run ceiling {cfg.max_speed_mps:g} m/s | '
           f'obstacle clearance request {cfg.obstacle_stop_margin_m:g} m | {params}', flush=True)
     try:
-        if staged:
+        if staged or rviz_speed:
             print(f'Stage 4 average target {cfg.target_average_mps:g} m/s', flush=True)
             if cfg.target_average_mps >= cfg.max_speed_mps:
                 print('The run ceiling leaves no room to reach the target average with a slowdown.', flush=True)
@@ -64,14 +68,27 @@ def main():
             if car == 'car_c' and serial is not None:
                 cmd.extend(['--zed-serial', str(serial)])
             subprocess.run([*cmd, '--write-config', speed_file], check=True)
-            print('Staged mode holds zero. Run in another sourced terminal:', shlex.join(map(str, cmd)), flush=True)
+            if staged:
+                print('Staged mode holds zero. Run in another sourced terminal:', shlex.join(map(str, cmd)), flush=True)
+            else:
+                # The existing expiring heartbeat also protects the regular RViz route.
+                settings = yaml.safe_load(speed_file.read_text())
+                settings['track1_stage_key'] += '/rviz'
+                settings.update(source_map=str(folder.resolve()), course_speed_mps=slow,
+                                target_average_mps=cfg.target_average_mps,
+                                obstacle_stop_margin_m=cfg.obstacle_stop_margin_m)
+                speed_file.write_text(yaml.safe_dump(settings))
+                print(f'RViz goal mode | no Enter | course {slow:g} m/s | Stage 4 through 2417 '
+                      f'up to {cfg.max_speed_mps:g} m/s ({cfg.max_speed_mps*3.6:g} km/h)', flush=True)
         else:
+            print(f'Fixed limit {slow:g} m/s. No Stage 4 profile on this map.', flush=True)
             speed_file.write_text(yaml.safe_dump(dict(max_speed_kmh=slow*3.6)))
         if follow:
             subprocess.run([tool, 'prepare-line', folder, params/'map'], check=True)
             folder = params/'map'
         subprocess.run([sys.executable, ROOT/'lab3/track1/planning_params.py', folder/'track.yaml',
                         params, '--obstacle-stop-margin', str(cfg.obstacle_stop_margin_m),
+                        '--planning-hz', str(float(cfg.planning_hz)),
                         *(['--follow-line'] if follow else [])], check=True)
     except subprocess.CalledProcessError as exc:
         raise SystemExit(exc.returncode)
@@ -83,6 +100,8 @@ def main():
            f'lanelet2_map_loader_param_path:={params}/lanelet2_map_loader.param.yaml',
            f'rc_path_config_dir:={params}', f'rc_corner_config_dir:={params}',
            'centerline_goals:=true', 'use_sim_time:=false']
+    if rviz_speed:
+        cmd = [str(tool), 'rviz_speed', *cmd]
     if args.dry_run:
         print(f'Dry run | vehicle_id:={car} | speed_limit_config:={speed_file}')
         print(describe(vehicle))

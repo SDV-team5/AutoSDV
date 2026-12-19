@@ -40,6 +40,11 @@ TOPICS = [
     ('cloud', '/localization/util/downsample/pointcloud', 'sensor_msgs/PointCloud2'),
     ('iterations', ESTIMATOR+'iteration_num', DEBUG+'Int32Stamped'),
     ('score', ESTIMATOR+'nearest_voxel_transformation_likelihood', DEBUG+'Float32Stamped'),
+    ('request_limit', '/track1/stages/limit', 'autoware_internal_planning_msgs/VelocityLimit'),
+    ('default_limit', '/planning/scenario_planning/max_velocity_default', 'autoware_internal_planning_msgs/VelocityLimit'),
+    ('selected_limit', '/planning/scenario_planning/max_velocity', 'autoware_internal_planning_msgs/VelocityLimit'),
+    ('current_limit', '/planning/scenario_planning/current_max_velocity', 'autoware_internal_planning_msgs/VelocityLimit'),
+    ('track1', '/track1/stages/status', 'std_msgs/String'),
     ('gate', '/control/command/control_cmd', 'autoware_control_msgs/Control'),
     ('follower', FOLLOWER+'control_cmd', 'autoware_control_msgs/Control'),
     ('prediction', FOLLOWER+'lateral/predicted_trajectory', 'autoware_planning_msgs/Trajectory'),
@@ -216,6 +221,8 @@ class Monitor:
         self.advance(now)
         header = getattr(msg, 'header', msg)
         stamp = seconds(header.stamp) if hasattr(header, 'stamp') else now
+        if key.endswith('_limit') and not stamp:
+            stamp = now
         if key in self.recent:
             self.recent[key].append(now)
         if key == 'diagnostics':
@@ -323,6 +330,17 @@ class Monitor:
         for name, key in [('ndt_iterations', 'iterations'), ('nvtl', 'score'), ('rss_m', 'rss')]:
             msg = self.get(key, .5)
             row[name] = msg.data if msg else None
+        for key in ('request_limit', 'default_limit', 'selected_limit', 'current_limit'):
+            msg = self.get(key, .5)
+            row[key+'_mps'] = msg.max_velocity if msg else None
+            row[key+'_sender'] = msg.sender if msg else None
+        state = self.get('track1', .5)
+        try:
+            profile = json.loads(state.data) if state else {}
+        except (TypeError, ValueError):
+            profile = {}
+        row['speed_phase'] = profile.get('phase')
+        row['forward_scan'] = profile.get('scan')
         for key in ('gate', 'follower'):
             msg = self.get(key, .5)
             row[key+'_mps'] = msg.longitudinal.velocity if msg else None
@@ -388,6 +406,9 @@ def display(row):
         f"  Gyro odom={field('gyro_odom_dps')} deg/s  NDT minus EKF={field('ndt_minus_ekf_deg', 1)} deg  "
         f"{row.get('ndt_test') or ''}",
         f"  NDT {field('ndt_hz')} Hz age={field('ndt_age_s')}s NVTL={field('nvtl')}  {field('localization')}",
+        f"  Speed {field('speed_phase')} | request {field('request_limit_mps')} default {field('default_limit_mps')} "
+        f"selected {field('selected_limit_mps')} smoother {field('current_limit_mps')} m/s "
+        f"| forward scan {field('forward_scan')}",
         f"  Plan {field('plan_source')} {field('plan_hz')} Hz target={field('plan_target_mps')} m/s "
         f"lateral={field('plan_cross_track_m')}m zero ahead={field('plan_stop_ahead_m')}m",
         f"  MPC {field('mpc_hz')} Hz {field('mpc_points')} pts {field('mpc_arc_m')}m {field('mpc_span_s')}s  "
