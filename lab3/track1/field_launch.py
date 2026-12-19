@@ -24,6 +24,8 @@ def main():
     parser.add_argument('--follow-line', action=argparse.BooleanOptionalAction)
     parser.add_argument('--staged', action=argparse.BooleanOptionalAction)
     parser.add_argument('--zed-serial', metavar='SN')
+    parser.add_argument('--localization-mode', choices=('baseline', 'adaptive', 'turn_dr', 'turn_drl'),
+                        default='baseline', help='Car C low-speed localization trial in RViz mode')
     parser.add_argument('--steer-ratio', type=int, choices=steering_trial.RATIOS,
                         help='Car C RViz steering trial only, cap requests at 0.35 m/s')
     parser.add_argument('--dry-run', action='store_true', help='prepare and display settings without starting nodes')
@@ -57,12 +59,21 @@ def main():
     params = Path(tempfile.mkdtemp(prefix='track1-field.'))
     tool = ROOT / 'lab3/track1.sh'
     speed_file = params / ('track1_stages.yaml' if staged or rviz_speed else 'track1_field.yaml')
-    if args.steer_ratio is not None:
+    mode = 'turn_dr' if args.localization_mode == 'turn_drl' else args.localization_mode
+    trial = mode != 'baseline' or args.steer_ratio is not None
+    if trial:
         if car != 'car_c' or not rviz_speed:
-            parser.error('--steer-ratio requires Car C, a Track 1 stage map and --no-staged')
+            parser.error('Trial modes require Car C, a Track 1 stage map and --no-staged')
         try:
-            steering_trial.select(params/'steering', args.steer_ratio)
-        except (OSError, LookupError, ValueError, RuntimeError, yaml.YAMLError) as exc:
+            if args.steer_ratio is not None:
+                steering_trial.select(params/'steering', args.steer_ratio)
+            if mode != 'baseline':
+                import localization_profile
+                from importlib import import_module
+                import_module('turn_scan')  # Check NumPy and SciPy before launching ROS.
+                localization_profile.select(params/'localization')
+                print(f'Localization trial: {mode} | hold stationary after initialization', flush=True)
+        except (ImportError, OSError, LookupError, ValueError, RuntimeError, yaml.YAMLError) as exc:
             parser.error(str(exc))
         # Pass the same ceiling to the governor, its heartbeat key and the speed node.
         cfg.max_speed_mps = min(cfg.max_speed_mps, steering_trial.SPEED_CAP)
@@ -77,7 +88,7 @@ def main():
           f'obstacle clearance request {cfg.obstacle_stop_margin_m:g} m | {params}', flush=True)
     try:
         if staged or rviz_speed:
-            if args.steer_ratio is None:
+            if not trial:
                 print(f'Stage 4 average target {cfg.target_average_mps:g} m/s', flush=True)
                 if cfg.target_average_mps >= cfg.max_speed_mps:
                     print('The run ceiling leaves no room to reach the target average with a slowdown.', flush=True)
@@ -93,6 +104,9 @@ def main():
                 if args.steer_ratio is not None:
                     settings['steering_trial_ratio'] = args.steer_ratio
                     settings['track1_stage_key'] += f'/steer-{args.steer_ratio}'
+                if mode != 'baseline':
+                    settings['localization_mode'] = mode
+                    settings['track1_stage_key'] += f'/{mode}'
                 settings['track1_stage_key'] += '/rviz'
                 settings.update(source_map=str(folder.resolve()), course_speed_mps=slow,
                                 target_average_mps=cfg.target_average_mps,

@@ -79,6 +79,65 @@ arc with the 1.02 m reference. Steering status echoes the command.
 Do not use the Lab 2 PWM-offset fit directly here, as it omits the 13-count
 deadband.
 
+## Car C localization trials
+
+These optional RViz modes cap speed requests at 0.35 m/s across the entire map.
+Use the sourced vehicle workspace with NumPy, SciPy and PyYAML. Both modes
+can run without a steering override. Keep the ratio fixed between trials.
+
+```bash
+python3 -c 'import numpy, scipy.spatial, yaml'
+./launch.sh --car car_c --map v3.4 --follow-line --no-staged --steer-ratio 150 --localization-mode adaptive --dry-run
+./launch.sh --car car_c --map v3.4 --follow-line --no-staged --steer-ratio 150 --localization-mode adaptive
+```
+
+Monitor from another sourced shell.
+
+```bash
+ros2 topic echo /track1/localization/status --qos-durability transient_local
+ros2 topic echo /track1/stages/status
+```
+
+1. Start stationary on the inbound straight before the lobby with Auto off.
+   Check steering readback and initialize in RViz. Allow several seconds at
+   rest. Require a stable `FUSED`, a current stage heartbeat, and good alignment
+   of walls, heading and rear axle before selecting a short goal on 2255.
+   The status topic reports changes only. A cached status alone cannot verify
+   that the system is running.
+2. Test in a closed, clear area with a dedicated operator ready to stop.
+   Confirm manual takeover and stopping at low speed before the turn.
+   RViz mode has no Enter gate. Engage Auto only after checking the route.
+   Monitor actual motion and localization throughout. Take over on drift,
+   unexpected rotation, stale data or a fault. A zero speed request alone
+   cannot guarantee a stop. Disengage Auto before diagnosing a hold.
+3. Stop and disengage Auto before shutting down. Repeat with
+   `--localization-mode turn_dr` (alias `turn_drl`). To compare with unmodified
+   localization at the same cap, keep the steering trial and use `baseline`.
+   Omitting both options restores normal speed settings.
+
+Only this launch gets private EKF and gyro odometer inputs. The NDT matcher
+keeps running. The bridge verifies graph connections and learns a small gyro
+offset during stops confirmed by wheel speed and consecutive scans. A sustained
+stationary yaw rate over 1 degree/s latches a fault. Raw IMU data remains available.
+The EKF continues to use wheel speed and yaw rate. In the turn a planar wall
+match on the same LiDAR scan provides an alternative pose measurement. It
+shares the map, sensor and EKF seed with NDT and can also fail. Weak wall
+geometry, excessive corrections or large residuals invalidate that measurement.
+
+- `adaptive` checks timestamped NDT against EKF pose and attitude, also
+  checking wall agreement in the turn. `DEGRADED` uses accepted wall fixes.
+  `RECOVERY` requires four consecutive consistent NDT fixes before fusion.
+- `turn_dr` withholds NDT corrections throughout the mapped bend (`TURN_DR`).
+  The v3.4 window runs from about 33.61 to 41.34 m along the route.
+  Four fresh consistent fixes are required after exit.
+- `WAIT` or `FAULT` requests zero. During fallback, a verified observation
+  gap over 0.5 s, exit without recovery for 2 s or fallback over 35 s
+  latches a fault. Check the reason, sensors and alignment before a new
+  initialization or restart. Do not override Autoware diagnostics.
+
+The offline tests exercise simulated poses and map-derived ranges. They
+cannot establish real-world tracking, clearance or Jetson runtime behavior.
+
 ## Open-door scan
 
 The 329,808-point source was recorded on December 19 and saved at 10:13

@@ -48,7 +48,8 @@ def test_refuse_unexpected_calibration(tmp_path, before, after):
         trial.prepare(source, tmp_path/'trial', 150)
 
 
-def test_trial_launch(tmp_path, monkeypatch):
+@pytest.mark.parametrize('mode', ['baseline', 'adaptive', 'turn_dr', 'turn_drl'])
+def test_trial_launch(tmp_path, monkeypatch, mode):
     source = install(tmp_path)
     monkeypatch.setenv('AMENT_PREFIX_PATH', str(tmp_path/'install'))
     for key in ('FIELD_CAR', 'FIELD_CONFIG', 'FIELD_SPEED_CONFIG', 'FIELD_POSE_SOURCE', 'ZED_SERIAL'):
@@ -58,8 +59,12 @@ def test_trial_launch(tmp_path, monkeypatch):
     def lookup(name):
         if name == 'autosdv_launch':
             return str(ROOT/'src/launcher/autosdv_launch')
-        assert name == 'individual_params'
-        return str(Path(os.environ['AMENT_PREFIX_PATH'].split(os.pathsep)[0])/'share'/name)
+        for prefix in os.environ['AMENT_PREFIX_PATH'].split(os.pathsep):
+            path = Path(prefix)/'share'/name
+            if path.exists():
+                return str(path)
+        assert name == 'tier4_localization_launch'
+        return str(ROOT/'src/localization'/name)
 
     monkeypatch.setitem(sys.modules, 'ament_index_python.packages',
                         SimpleNamespace(get_package_share_directory=lookup))
@@ -74,6 +79,8 @@ def test_trial_launch(tmp_path, monkeypatch):
 
     monkeypatch.setattr(field_launch.subprocess, 'run', run)
     args = ['launch.sh', '--map', 'v3.4', '--steer-ratio', '150', '--dry-run']
+    if mode != 'baseline':
+        args += ['--localization-mode', mode]
     for extra in (['--car', 'car_b'], ['--staged'], ['--steer-ratio', '200']):
         monkeypatch.setattr(sys, 'argv', args + extra)
         with pytest.raises(SystemExit) as exc:
@@ -84,7 +91,10 @@ def test_trial_launch(tmp_path, monkeypatch):
     settings = yaml.safe_load((work/'track1_stages.yaml').read_text())
     assert settings['max_speed_mps'] == settings['course_speed_mps'] == .35
     assert settings['max_speed_kmh'] == pytest.approx(1.26)
-    assert settings['track1_stage_key'].endswith('/steer-150/rviz')
+    canonical = 'turn_dr' if mode == 'turn_drl' else mode
+    assert settings.get('localization_mode', 'baseline') == canonical
+    suffix = '' if mode == 'baseline' else '/'+canonical
+    assert settings['track1_stage_key'].endswith('/steer-150'+suffix+'/rviz')
     assert settings['steering_trial_ratio'] == 150
     assert '150.0' in (Path(lookup('individual_params'))/trial.PROFILE).read_text()
     assert '132.0' in (source/trial.PROFILE).read_text()

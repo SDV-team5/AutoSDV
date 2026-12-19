@@ -72,6 +72,16 @@ def run(node, course, settings, stack):
 
     latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
     latest = {}
+    bridge = None
+    if 'localization_mode' in settings:
+        from localization_bridge import Bridge
+        bridge = Bridge(node, course, Path(settings['source_map']), settings['localization_mode'])
+
+    def receive(key, msg):
+        latest[key] = msg
+        if bridge is not None and key in ('odom', 'wheel'):
+            bridge.observe(key, msg)
+
     limits = FieldLimits(course, settings)
     guard = subscribe(node, settings['obstacle_stop_margin_m'])
     for key, typ, topic, qos in [
@@ -82,7 +92,8 @@ def run(node, course, settings, stack):
             ('odom', Odometry, '/localization/kinematic_state', qos_profile_sensor_data),
             ('ndt', PoseWithCovarianceStamped, '/localization/pose_estimator/pose_with_covariance',
              qos_profile_sensor_data)]:
-        node.create_subscription(typ, topic, lambda m, k=key: latest.update({k: m}), qos)
+        if key != 'ndt' or bridge is None:
+            node.create_subscription(typ, topic, lambda m, k=key: receive(k, m), qos)
     request = node.create_publisher(VelocityLimit, STAGE_REQUEST, 1)
     status = node.create_publisher(String, STATUS_TOPIC, 10)
     last = None
@@ -97,7 +108,8 @@ def run(node, course, settings, stack):
         route_ok = state is not None and state.state == RouteState.SET and full_straight(latest.get('route'))
         s = None
         try:
-            x, y, yaw, v = healthy(t, latest.get('odom'), latest.get('wheel'), latest.get('ndt'))
+            fix = latest.get('ndt') if bridge is None else bridge.checked_pose(t)
+            x, y, yaw, v = healthy(t, latest.get('odom'), latest.get('wheel'), fix)
             s, distance = course.project(x, y, yaw)
             if distance > .32 or not math.isfinite(distance):
                 raise ValueError('off mapped course')
