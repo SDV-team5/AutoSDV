@@ -71,7 +71,7 @@ def test_route_must_include_speed_lane_and_exit():
     assert not full_straight(None)
 
 
-@pytest.mark.parametrize('version', ['v3.1', 'v3.2', 'v3.3', 'v4.1', 'v4.2', 'v4.3'])
+@pytest.mark.parametrize('version', ['v3.1', 'v3.2', 'v3.3', 'v3.4', 'v4.1', 'v4.2', 'v4.3'])
 def test_rviz_no_enter_and_no_acceleration_after_relocation(version):
     c = Course(map_directory(version))
     g = FieldLimits(c, dict(course_speed_mps=.5, target_average_mps=1.05, max_speed_mps=2.))

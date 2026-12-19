@@ -2,7 +2,7 @@
 # ./launch.sh --dry-run checks the selection. Restart both terminals after edits.
 # CLI flags override these settings. Use --config FILE for a separate copy.
 # Default ./launch.sh uses your RViz goal and Auto engagement without Enter.
-# Only v3.1 through v3.3, v4.1 through v4.3 have Stage 3 clearance and Stage 4 speed profiles.
+# Only v3.1 through v3.4, v4.1 through v4.3 have Stage 3 clearance and Stage 4 speed profiles.
 
 # car_b or car_c, selected by the physical chassis and sensors, not the computer.
 # Computer B with chassis C needs car_c. lab3/mapping.sh always uses car_c.
@@ -15,16 +15,16 @@ car: car_c
 # Replay defaults to CPU. Mapping records raw sensors without either matcher.
 pose_source: cuda_ndt
 
-# draft, v2.1, v2.1-trial, v2.2, v3.0, v3.1, v3.2, v3.3, v4.1, v4.2, v4.3 or a complete map folder
+# draft, v2.1, v2.1-trial, v2.2, v3.0, v3.1, v3.2, v3.3, v3.4, v4.1, v4.2, v4.3 or a complete map folder
 # relative to this file or absolute. v3.1 and v4.2 turn counterclockwise.
-# v3.2, wider v3.3/v4.1 and compact v4.3 turn clockwise. All v4 maps use the open doorway.
+# v3.2, wider v3.3/v4.1 and compact v3.4/v4.3 turn clockwise. All v4 maps use the open doorway.
 map: v3.3
 # true or false. Requires an authored Track 1 centerline and cornering profile.
 follow_line: true
 # Behavior path planner frequency in Hz. 10 is the tested baseline, 15 is
 # for a supervised comparison. The MPC control period stays at 0.03 s.
 planning_hz: 10
-# true or false. true requires v3.1/v3.2/v3.3/v4.1/v4.2/v4.3 and a second "lab3/track1.sh stages"
+# true or false. true requires v3.1/v3.2/v3.3/v3.4/v4.1/v4.2/v4.3 and a second "lab3/track1.sh stages"
 # terminal. Waits at zero for Enter. false uses ordinary RViz route selection.
 # For Stage 4, approach 2385 and set the goal on 2417 beyond the fast lane.
 staged: false

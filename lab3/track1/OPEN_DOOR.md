@@ -4,16 +4,52 @@
 |---|---|---|---|
 | v3.2 | Clockwise | December 14 | 1.270 m |
 | v3.3 | Clockwise | December 14 | 1.375 m |
+| v3.4 | Compact clockwise | December 14 (v3.2) | 1.020 m |
 | v4.1 | Clockwise | December 19, open door | 1.375 m |
 | v4.2 | Counterclockwise | December 19, open door | 1.375 m |
 | v4.3 | Compact clockwise | December 19, open door | 1.020 m |
 
-The six U-turn lanelets in v3.3 and the v4 maps have a 1.26 km/h (0.35 m/s)
+The six U-turn lanelets in v3.3, v3.4 and the v4 maps have a 1.26 km/h (0.35 m/s)
 limit. The lane widens from 0.70 m to about 0.89 m. The wider arc starts
 earlier and the approach and exit blend into the two corridor legs.
 The first left turn, parking stops and speed section retain their geometry.
 Use v3.3 and v4.1 for a clockwise comparison. v4.2 reverses the loop and
 changes both connections to keep the same travel direction elsewhere.
+
+## Compact turn on the v3.2 scan (v3.4)
+
+Select `./launch.sh --map v3.4 --follow-line`. Use the v3.2 coordinate
+frame for initialization and goals. The December 14 PCD and projector
+files are byte-identical to v3.2. The PCD still includes the object
+reported removed on the return leg. Check alignment against fixed walls.
+
+The approach runs straight for about 4 m before steering begins 1.33 m
+inside the nominal lobby. The 1.02 m clockwise arc uses the same radius as
+v4.3. A 0.65 m straight links the steering transitions on exit. The return
+then runs straight past the former object location. For a short test, a
+goal on 2255 is near (−22.06, 3.58), heading +85.8° from map +X.
+Verify the actual rear axle pose, heading and route before enabling Auto.
+
+![v3.4 compact path over the v3.2 scan](figures/v34-compact.png)
+
+Each prepared route finished all 33 perturbed bicycle trials in bounds.
+Minimum simulated body clearance to the original wall slice was 0.290 m
+on v3.2 and 0.362 m on v3.4. Excluding only the presumed object region
+from the clearance calculation gave 0.410 m on v3.4. This sensitivity
+check omitted points with 0.22 < x < 0.50 and 2.8 < y < 4.0 in metres
+relative to the lobby centre and aligned with the course. The result
+is an estimate. The deployed PCD is unchanged.
+
+The separate steering sweep stayed in bounds at 1.10 m minimum achievable
+radius and left the lane at 1.15 m for all three lags. Verify Car C steering
+and NDT in the field. The bicycle model does not test NDT convergence.
+
+```bash
+out=$(mktemp -d)
+lab3/track1.sh prepare-line v3.2 "$out/v3.2"
+lab3/track1.sh prepare-line v3.4 "$out/v3.4"
+lab3/track1.sh compare-turns --elevator --map "$out/v3.2" --map "$out/v3.4" --out "$out/turns.csv"
+```
 
 ## Open-door scan
 
