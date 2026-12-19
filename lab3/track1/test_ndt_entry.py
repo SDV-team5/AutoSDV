@@ -11,7 +11,7 @@ from ndt_entry import EntryGate, pose_xy_yaw
 from ndt_test import arguments, stack_options
 
 
-@pytest.mark.parametrize('version', ['v3.1', 'v3.2'])
+@pytest.mark.parametrize('version', ['v3.1', 'v3.2', 'v3.3', 'v4.1', 'v4.2'])
 def test_entry_edges_and_manual_launch(version, tmp_path, monkeypatch):
     monkeypatch.delenv('FIELD_CAR', raising=False)
     args = arguments(['--mode', 'entry', '--map', version, '--replay'])
@@ -68,12 +68,17 @@ def approach(version='v3.1'):
     return g
 
 
-@pytest.mark.parametrize('version', ['v3.1', 'v3.2'])
+@pytest.mark.parametrize('version', ['v3.1', 'v3.2', 'v3.3', 'v4.1', 'v4.2'])
 def test_one_way_hold_and_recovery(version):
     g = approach(version)
     assert g.end-g.start == pytest.approx(4.572, abs=.001)
-    assert pose(g, g.end)[:2] == pytest.approx((-22.381, -2.263), abs=.001)
-    wrong = (-21.97645, 4.74825, math.radians(85.755))  # 6322
+    if version.startswith('v4.'):
+        endpoint = (-22.03234, -2.64024)
+        wrong = (-21.75619, 4.37703, math.radians(86.803))  # 6322 in the new frame
+    else:
+        endpoint = (-22.381, -2.263)
+        wrong = (-21.97645, 4.74825, math.radians(85.755))
+    assert pose(g, g.end)[:2] == pytest.approx(endpoint, abs=.001)
     for i in range(1, 183):
         t = 11+i*.05
         p = move(g, t, g.start+i*.025)

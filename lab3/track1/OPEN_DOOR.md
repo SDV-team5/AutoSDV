@@ -1,0 +1,82 @@
+# Track 1 map choices for December 19
+
+| Map | Direction at the elevator | Scan | Main arc radius |
+|---|---|---|---|
+| v3.2 | Clockwise | December 14 | 1.270 m |
+| v3.3 | Clockwise | December 14 | 1.375 m |
+| v4.1 | Clockwise | December 19, open door | 1.375 m |
+| v4.2 | Counterclockwise | December 19, open door | 1.375 m |
+
+The six U-turn lanelets in the three new maps have a 1.26 km/h (0.35 m/s)
+limit. The lane widens from 0.70 m to about 0.89 m. The wider arc starts
+earlier and the approach and exit blend into the two corridor legs.
+The first left turn, parking stops and speed section retain their geometry.
+Use v3.3 and v4.1 for a clockwise comparison. v4.2 reverses the loop and
+changes both connections to keep the same travel direction elsewhere.
+
+## Open-door scan
+
+The 329,808-point source was recorded on December 19 and saved at 10:13
+in lab3/map/pointcloud_map.pcd. Its SHA-256 is
+`73bf6c8377d68304d082ccee10ea61c8423d67fa336db70033c62f2fcd580256`.
+Two floor surfaces appeared over 1 m apart near the start. On the speed
+straight the same walls appeared displaced by about 1.1 m relative to the
+alignment at the elevator. A single transform placed the straight on a wall.
+The cause of the disagreement has not been established.
+
+Both v4 folders contain the same **registered subset** of 195,504 points
+from this scan. Point-to-plane registration against the December 14 geometry
+was fitted separately for the elevator, corridor, parking and straight sections.
+Away from the elevator, points had to match a surface in the reference
+within 0.13–0.15 m. At the elevator the 13,813 points in the local crop
+were retained without that filter, including the view through the door.
+The reference supplied no points to the output. This filtering can omit
+other changed features. Check the corridor transitions and walls in RViz.
+
+The common v4 frame applies +1.0478° yaw and translation
+(+0.30341, +0.03145, +0.00681) m to the v3 geometry. The OSM nodes,
+elevations, parking boxes, headings, obstacle and timing marks move together.
+Use the files as a set. The raw PCD and saved v3 poses cannot be substituted.
+
+| RViz location | v3.3 position and heading | v4.1 or v4.2 position and heading |
+|---|---|---|
+| Start on 2106 | (2.02, −0.32), +177.3° | (2.33, −0.25), +178.3° |
+| Stage 4 setup on 2396 | (−19.90, 25.41), +25.7° | (−20.06, 25.07), +26.7° |
+| Goal on 2417 | (6.77, 24.44), −2.4° | (6.62, 24.59), −1.4° |
+
+Use the actual rear axle pose at initialization. With the door open, check
+stationary yaw, the first left and both legs of the elevator corridor under
+manual RC with the normal NDT corrections. Keep the doorway and escape
+route clear. Stop if localization jumps. Close the manual test before launching
+a driving stack.
+
+```bash
+source install/setup.bash
+lab3/track1.sh ndt-test --mode baseline --map v4.1
+# After closing the manual test
+./launch.sh --map v4.1 --follow-line --dry-run
+```
+
+## Offline results
+
+The 95th percentile of the local median floor error at centerline nodes
+was below 1.9 cm for each v4 map. The maximum was 5.7 cm. These checks
+compare nearby points to the mapped height. They cannot detect every
+registration error or predict NDT convergence.
+
+In separate 33-trial bicycle simulations both directions finished without a
+footprint leaving the road. The smallest modeled distances to the wall
+returns in the selected height slice were 0.25 m clockwise and 0.24 m
+counterclockwise. Repeat with the following command.
+
+```bash
+lab3/track1.sh compare-turns --elevator --map v4.1 --map v4.2 --out /tmp/open-door.csv
+```
+
+An isolated 10 Hz Autoware RC simulation of the v3.3 turn took 28.26 s
+inside the nominal box with 0.29 m minimum box margin and no emergency
+stop. The v3.2 simulation also completed the turn. On a bicycle model
+with minimum steering radii from 0.88 to 1.45 m and three steering lags,
+v3.2 crossed the boundary in 15 of 27 runs, starting at 1.32 m.
+v3.3 stayed inside in all 27 runs. The car's actual steering radius,
+perception and localization remain unverified.

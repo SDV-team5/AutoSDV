@@ -30,7 +30,7 @@ class Course:
         track = yaml.safe_load((folder / 'track.yaml').read_text())
         lanes = road_chain(folder)
         if track.get('stage_protocol') != 1:
-            raise ValueError('staged operation needs v3.1 or v3.2')
+            raise ValueError('staged operation needs v3.1, v3.2, v3.3, v4.1 or v4.2')
         self.key = map_key(folder)
         self.ids = [lane.id for lane in lanes]
         lines = [lane.mapped_centerline for lane in lanes]
@@ -75,6 +75,10 @@ class Course:
         if not np.isfinite(score[i]):
             raise ValueError('pose or heading inconsistent with route')
         return float(s[i]), float(dist[i])
+
+    def obstacle_zone(self, s):
+        # Only use the straight-ahead clearance check on the Stage 3 straight.
+        return self.seam[2355] <= s < self.seam[2365]
 
     def limit(self, s):
         return float(self.limits[max(0, np.searchsorted(self.starts, s, side='right')-1)])

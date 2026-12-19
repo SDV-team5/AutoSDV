@@ -437,7 +437,7 @@ def drive(node, stack, rows, command_trace, planner_log, marked=None, plan_trace
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument('--out', type=Path, required=True, help='parent directory for a new run')
-    ap.add_argument('--map', type=map_directory, help='draft, v2.1, v2.1-trial, v2.2, v3.0, v3.1, v3.2 or an MTK map directory')
+    ap.add_argument('--map', type=map_directory, help='draft, v2.1, v2.1-trial, v2.2, v3.0, v3.1, v3.2, v3.3, v4.1, v4.2 or an MTK map directory')
     ap.add_argument('--field', action='store_true', help='one through route, mapped stops and 0.50 m/s cap (requires --map)')
     ap.add_argument('--follow-line', action='store_true', help='check the authored line and slow tight bends (requires --field)')
     ap.add_argument('--rviz', action='store_true', help='show the route and simulated vehicle in RViz')

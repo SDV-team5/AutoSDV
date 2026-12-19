@@ -40,8 +40,8 @@ def test_live_launcher_uses_marked_geometry_and_lab3_car_settings(tmp_path):
         return dict(arg.split(':=', 1) for arg in lines[index + 3:])
 
     baseline = arguments('lab3/run.sh')
-    live = arguments('lab3/track1/run.sh')
-    field = arguments('launch.sh')
+    live = arguments('lab3/track1/run.sh', '--map', 'draft')
+    field = arguments('launch.sh', '--map', 'draft')
     course = ros_sim.ROOT / 'lab3/maps/track1-marked-draft'
     assert Path(baseline.pop('map_path')) == ros_sim.ROOT / 'lab3/map'
     assert Path(live.pop('map_path')) == course
@@ -69,8 +69,8 @@ def test_live_launcher_uses_marked_geometry_and_lab3_car_settings(tmp_path):
     for name in ('lanelet2_map.osm', 'pointcloud_map.pcd', 'map_projector_info.yaml', 'track.yaml'):
         (alternate / name).symlink_to(course / name)
     assert arguments('launch.sh', '--map', 'alternate')['map_path'] == str(alternate)
-    for version in ('v2.1', 'v2.1-trial', 'v2.2', 'v3.0', 'v3.1', 'v3.2'):
-        selected = arguments('launch.sh', '--map', version)
+    for version in ('v2.1', 'v2.1-trial', 'v2.2', 'v3.0', 'v3.1', 'v3.2', 'v3.3', 'v4.1', 'v4.2'):
+        selected = arguments('launch.sh', '--map', version, '--no-follow-line')
         assert Path(selected['map_path']) == course.parent / ('track1-' + version)
         assert selected['vehicle_id'] == 'car_c'
     with pytest.raises(subprocess.CalledProcessError):
@@ -86,7 +86,7 @@ def test_live_launcher_uses_marked_geometry_and_lab3_car_settings(tmp_path):
         arguments('launch.sh', '--staged', '--map', 'v3.0')
     env['FIELD_CAR'] = 'car_b'
     with pytest.raises(subprocess.CalledProcessError):
-        arguments('lab3/track1/run.sh')
+        arguments('lab3/track1/run.sh', '--map', 'draft')
 
     def params(path):
         return yaml.safe_load(path.read_text())['/**']['ros__parameters']
@@ -136,7 +136,7 @@ def test_live_launcher_uses_marked_geometry_and_lab3_car_settings(tmp_path):
         arguments('launch.sh', '--map', 'draft', '--follow-line')
 
 
-@pytest.mark.parametrize('version', ['v2.1', 'v2.1-trial', 'v2.2', 'v3.0', 'v3.1', 'v3.2'])
+@pytest.mark.parametrize('version', ['v2.1', 'v2.1-trial', 'v2.2', 'v3.0', 'v3.1', 'v3.2', 'v3.3', 'v4.1', 'v4.2'])
 def test_follow_line_changes_only_tight_lane_speed_limits(version, tmp_path):
     source = ros_sim.map_directory(version)
     original = (source / 'lanelet2_map.osm').read_bytes()
@@ -149,6 +149,8 @@ def test_follow_line_changes_only_tight_lane_speed_limits(version, tmp_path):
         bends = {2435, 2489, 2498, 2476, 2521, 2512}
     if version == 'v3.2':
         bends = {2435, 2521, 2476, 2498, 2489}
+    if version in ('v3.3', 'v4.1', 'v4.2'):
+        bends = set()  # 1.26 km/h is already in the map
     for key in bends:
         expected.find(f"relation[@id='{key}']/tag[@k='speed_limit']").set('v', '1.26')
     assert ET.tostring(ET.parse(out / 'lanelet2_map.osm').getroot()) == ET.tostring(expected)
@@ -209,7 +211,7 @@ def test_watch_distinguishes_backward_motion_from_unsigned_speed():
     assert not watch.direction_conflict()
 
 
-@pytest.mark.parametrize('version', ['v2.1-trial', 'v3.0', 'v3.1', 'v3.2'])
+@pytest.mark.parametrize('version', ['v2.1-trial', 'v3.0', 'v3.1', 'v3.2', 'v3.3', 'v4.1', 'v4.2'])
 def test_compare_elevator_respects_prepared_bend_speeds(tmp_path, version):
     from compare_turns import section
     source = ros_sim.map_directory(version)
@@ -220,7 +222,7 @@ def test_compare_elevator_respects_prepared_bend_speeds(tmp_path, version):
     assert along.min() < -1. and along[-1] > 6. and start[2] < -1.
     assert 6.18 < along[0] < 6.3
     assert min(limits) == pytest.approx(.35)
-    if version == 'v3.1':
+    if version in ('v3.1', 'v3.3', 'v4.1', 'v4.2'):
         # The continuous bend crosses both 2435 and 2512 on this approach.
         assert max(limits) == pytest.approx(.35)
     else:
@@ -300,7 +302,7 @@ def marked_track():
     return yaml.safe_load((ros_sim.ROOT / 'lab3/maps/track1-marked-draft/track.yaml').read_text())
 
 
-@pytest.mark.parametrize('version', ['draft', 'v3.0', 'v3.1', 'v3.2'])
+@pytest.mark.parametrize('version', ['draft', 'v3.0', 'v3.1', 'v3.2', 'v3.3', 'v4.1', 'v4.2'])
 def test_marked_parking_targets_fit_assigned_lanelets(version):
     folder = ros_sim.map_directory(version)
     lanes = read_lanelets(folder / 'lanelet2_map.osm')
@@ -366,7 +368,7 @@ def test_field_check_distinguishes_a_bay_stop_from_cutting_the_corner(marked_tra
     assert outside_road([inside, missed_bay, cut], folder).tolist() == [False, False, True]
 
 
-@pytest.mark.parametrize('version', ['draft', 'v2.1', 'v2.1-trial', 'v2.2', 'v3.0', 'v3.1', 'v3.2'])
+@pytest.mark.parametrize('version', ['draft', 'v2.1', 'v2.1-trial', 'v2.2', 'v3.0', 'v3.1', 'v3.2', 'v3.3', 'v4.1', 'v4.2'])
 def test_parking_lanelets_have_native_stop_signs(version):
     root = ET.parse(ros_sim.map_directory(version) / 'lanelet2_map.osm')
     ids = [e.get('id') for e in root.getroot() if 'id' in e.attrib]
@@ -449,7 +451,7 @@ printf "%s\\n" "$@"
     assert yaml.safe_load((tmp_path / 'ndt_voxel_grid_param_file.yaml').read_text()) == grid
 
 
-@pytest.mark.parametrize('version', ['draft', 'v2.1', 'v2.1-trial', 'v2.2', 'v3.0', 'v3.1', 'v3.2'])
+@pytest.mark.parametrize('version', ['draft', 'v2.1', 'v2.1-trial', 'v2.2', 'v3.0', 'v3.1', 'v3.2', 'v3.3', 'v4.1', 'v4.2'])
 def test_marked_reference_fits_lanelets_and_field_steering_limits(version):
     # Use the published centerline ways and the car's body dimensions. A direct
     # chord across successive bays or the elevator entrance must fail this check.
@@ -461,9 +463,9 @@ def test_marked_reference_fits_lanelets_and_field_steering_limits(version):
                   2255, 2355, 2352, 2368, 2365, 2371, 2087, 2090, 2093)
     else:
         order += (2427, 2424, 2438) if version != 'v2.2' else (2579, 2529, 2543)
-        if version == 'v3.1':
+        if version in ('v3.1', 'v4.2'):
             order += (2435, 2489, 2498, 2476, 2521, 2512)
-        elif version == 'v3.2':
+        elif version in ('v3.2', 'v3.3', 'v4.1'):
             order += (2435, 2521, 2476, 2498, 2489, 2512)
         else:
             order += (2435, 2489, 2498, 2462, 2476, 2469, 2521, 2512)
@@ -489,7 +491,7 @@ def test_marked_reference_fits_lanelets_and_field_steering_limits(version):
     assert np.abs(steer).max() <= vehicle.max_steer_angle
     rate_at_field_speed = np.rad2deg(abs(np.diff(steer))) * .5 / ds[1:-1]
     assert rate_at_field_speed.max() < 30.
-    if version in ('v3.1', 'v3.2'):
+    if version in ('v3.1', 'v3.2', 'v3.3', 'v4.1', 'v4.2'):
         # The entry should unwind and turn left again without steering right.
         # Include both joins. steer[0] is centered on points[1].
         seams = np.cumsum([0] + [len(curve) - 1 for curve in curves])
@@ -632,3 +634,29 @@ def test_export_preserves_an_existing_survey_map(tmp_path):
     with pytest.raises(ValueError, match='fresh'):
         write_map(tmp_path)
     assert source.read_bytes() == b'survey'
+
+
+@pytest.mark.parametrize('version,sign', [('v3.3', -1), ('v4.1', -1), ('v4.2', 1)])
+def test_wider_loop_and_registered_floor(version, sign):
+    from scipy.spatial import cKDTree
+    from autosdv_lab3.pointcloud_io import read_pcd
+
+    folder = ros_sim.map_directory(version)
+    lanes = road_chain(folder)
+    arc = np.vstack([lane.mapped_centerline[:-1, :2] for lane in lanes if lane.id in (2498, 2476, 2521)])
+    steps = np.diff(arc, axis=0)
+    ds = np.linalg.norm(steps, axis=1)
+    k = 2*np.cross(steps[:-1], steps[1:]) / (ds[:-1]*ds[1:]*np.linalg.norm(arc[2:]-arc[:-2], axis=1))
+    np.testing.assert_allclose(k, sign/1.375, atol=2e-6)
+    if version.startswith('v4.'):
+        file = folder/'pointcloud_map.pcd'
+        assert file.read_bytes() == (ros_sim.map_directory('v4.1')/file.name).read_bytes()
+        cloud = read_pcd(str(file)).points
+        tree = cKDTree(cloud[:, :2])
+        errors = []
+        for x, y, z in np.vstack([lane.mapped_centerline for lane in lanes]):
+            nearby = cloud[tree.query_ball_point([x, y], .25), 2]-z
+            ground = nearby[np.abs(nearby) < .15]
+            assert len(ground) >= 5
+            errors.append(abs(np.median(ground)))
+        assert np.percentile(errors, 95) < .025 and max(errors) < .065
