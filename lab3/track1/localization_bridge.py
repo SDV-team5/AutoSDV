@@ -18,7 +18,8 @@ def wired(node):
 
     ekf = '/localization/pose_twist_fusion_filter'
     gyro = '/localization/twist_estimator'
-    return (all(node.count_publishers(t) == 1 for t in (RAW, SENSOR, POSE, IMU, CLOUD))
+    return (all(node.count_publishers(t) == 1 for t in
+                (RAW, SENSOR, POSE, IMU, CLOUD, '/api/operation_mode/state'))
             and subscribers(POSE, ekf, 'ekf') == 1 and not subscribers(RAW, ekf, 'ekf')
             and subscribers(IMU, gyro, 'gyro') == 1 and not subscribers(SENSOR, gyro, 'gyro'))
 
@@ -48,6 +49,7 @@ class Bridge:
         self.node, self.course, self.mode = node, course, mode
         self.walls = Walls.load(folder, course)
         self.graph = False
+        self.stopped = False
         self.ready = None
         self.reset(False)
         self.pose_type = PoseWithCovarianceStamped
@@ -75,9 +77,16 @@ class Bridge:
         self.epoch = self.now()
         self.selector = Selector(self.course, self.mode)
         self.bias = Bias()
+        self.bias.set_stop(self.stopped)
+        self.last_report = -math.inf
         self.scans = deque(maxlen=8)
         self.fixes = {}
         self.last_msg = None
+
+    def set_stop(self, stopped):
+        # The operation mode is latched and may arrive before initialization.
+        self.stopped = stopped
+        self.bias.set_stop(stopped)
 
     def check_graph(self):
         previous = self.graph
@@ -153,6 +162,7 @@ class Bridge:
             result = self.selector.choose(t, fix, lambda seed: self.walls.match(cloud, seed))
             if result:
                 source, data = result
+                self.bias.observation(t, source, data)
                 if source == 'wall':
                     z = self.course.pose(self.selector.progress)[2]
                     msg = planar_pose(self.pose_type, header, data, z)
@@ -166,19 +176,32 @@ class Bridge:
             if not self.ready or not self.graph:
                 reason = 'waiting for initialization and unique sensor/estimator wiring'
             elif not b.calibrated:
-                reason = 'hold stationary for gyro calibration'
+                reason = b.wait if b.stopped else 'select STOP before gyro calibration'
             elif not -.05 <= now-b.last_imu <= .30 or not -.05 <= now-b.last_wheel <= .25:
                 reason = 'stale IMU or wheel'
             elif self.last_msg is None or not -.05 <= now-s.last <= .5:
                 reason = 'waiting for verified observation'
-            if reason and s.start is not None and b.calibrated:
-                s.fault = reason
+            if reason and b.calibrated:
+                if s.start is not None:
+                    s.fault = reason
+                elif not b.stopped or not self.graph or reason == 'stale IMU or wheel':
+                    b.fail(reason)
         state = ('FAULT' if s.fault or b.fault else 'WAIT') if reason else s.phase
-        text = f'{self.mode} | {state} | {reason or "verified"} | bias={b.value/DEG:+.2f} deg/s'
-        if text != self.last_status:
+        message = reason or 'verified'
+        if b.fault and not s.fault:
+            message += ' / ' + (b.wait if b.stopped else 'select STOP to recheck')
+        summary = f'{self.mode} | {state} | {message}'
+        if summary != self.last_status or now-self.last_report >= .5:
+            def dps(value):
+                return 'n/a' if value is None else f'{value/DEG:+.3f}'
+
+            residual = None if b.estimate is None else b.estimate-b.value
+            text = (f'{summary} | input={dps(b.raw)} estimate={dps(b.estimate)} '
+                    f'bias={dps(b.value)} residual={dps(residual)} output={dps(b.output)} deg/s')
             self.status.publish(self.text(data=text))
-            self.node.get_logger().info(text)
-            self.last_status = text
+            if summary != self.last_status:
+                self.node.get_logger().info(text)
+            self.last_status, self.last_report = summary, now
         if reason:
             raise ValueError(reason)
         return self.last_msg

@@ -98,12 +98,12 @@ ros2 topic echo /track1/localization/status --qos-durability transient_local
 ros2 topic echo /track1/stages/status
 ```
 
-1. Start stationary on the inbound straight before the lobby with Auto off.
-   Check steering readback and initialize in RViz. Allow several seconds at
-   rest. Require a stable `FUSED`, a current stage heartbeat, and good alignment
-   of walls, heading and rear axle before selecting a short goal on 2255.
-   The status topic reports changes only. A cached status alone cannot verify
-   that the system is running.
+1. Select **STOP**, keep the vehicle stationary on the straight before the
+   lobby, verify steering readback and initialize in RViz. Allow at least
+   8–10 seconds. Wait for repeated `FUSED` reports, a current stage heartbeat,
+   stable heading and good wall and rear axle alignment. Selecting Auto
+   prematurely cancels sampling. Return to STOP to restart it. The bridge
+   never engages Auto. Use a short goal on 2255 for the first trial.
 2. Test in a closed, clear area with a dedicated operator ready to stop.
    Confirm manual takeover and stopping at low speed before the turn.
    RViz mode has no Enter gate. Engage Auto only after checking the route.
@@ -115,10 +115,41 @@ ros2 topic echo /track1/stages/status
    localization at the same cap, keep the steering trial and use `baseline`.
    Omitting both options restores normal speed settings.
 
-Only this launch gets private EKF and gyro odometer inputs. The NDT matcher
-keeps running. The bridge verifies graph connections and learns a small gyro
-offset during stops confirmed by wheel speed and consecutive scans. A sustained
-stationary yaw rate over 1 degree/s latches a fault. Raw IMU data remains available.
+### Stationary calibration and recovery
+
+Only these trials use private EKF and gyro odometer inputs. The NDT matcher
+and original IMU topics remain active. Record from another sourced shell with
+`bash lab3/record_track1.sh`. The run topic list also includes the localization
+status, trial IMU, verified pose, stage request, stage status and default limit.
+
+The bridge learns an offset only in STOP with wheel speed below 0.03 m/s,
+a stationary LiDAR scene and consistent accepted NDT observations. Normal
+calibration uses two 1.5 s windows. Offsets above 0.3°/s or fault recovery
+require three 2 s windows, with the last reserved for validation. An already
+verified offset interrupted by vibration in STOP may be reconfirmed unchanged
+over 3 s. Signals beyond ±6°/s, flat readings, inconsistent medians, missing
+observations and excessive noise prevent calibration. These are experimental
+limits for the low-speed trial. Nothing is written to the camera or its profile.
+
+Status updates at about 2 Hz show the base_link gyro input, stationary estimate,
+applied bias, residual (estimate minus bias), and actual output in degrees/s.
+A zero output at rest can result from stationary suppression. Check the
+residual too. `lab3/track1.sh imu-check --drive` still checks the upstream
+sensor without trial compensation. Investigate a large offset even if the
+trial reports FUSED. Verify yaw sign and magnitude against LiDAR during a
+supervised manual turn before trusting a compensated stream. A stationary
+test cannot establish the sensor's response in motion.
+
+During a drive the offset is frozen. The bridge compares time-aligned wheel
+and gyro integrals with LiDAR position and heading changes over about 1–1.6 s.
+An angular discrepancy above 4° or displacement discrepancy above 0.20 m
+requests zero and invalidates the calibration. Stop the vehicle, disengage
+Auto and select STOP before rechecking. Sensor or localization faults may
+also require reinitialization on the straight. A fresh initialization discards
+the calibration.
+
+### Localization during the turn
+
 The EKF continues to use wheel speed and yaw rate. In the turn a planar wall
 match on the same LiDAR scan provides an alternative pose measurement. It
 shares the map, sensor and EKF seed with NDT and can also fail. Weak wall

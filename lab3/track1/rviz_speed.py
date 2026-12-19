@@ -79,6 +79,8 @@ def run(node, course, settings, stack):
 
     def receive(key, msg):
         latest[key] = msg
+        if bridge is not None and key == 'mode':
+            bridge.set_stop(msg.mode == OperationModeState.STOP and not msg.is_in_transition)
         if bridge is not None and key in ('odom', 'wheel'):
             bridge.observe(key, msg)
 

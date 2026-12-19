@@ -32,3 +32,12 @@ def test_replay_plays_only_sensor_inputs_the_run_bag_holds():
     assert set(t) <= set(topics('run_topics.txt'))
     assert t == ['/sensing/lidar/iv_points', '/sensing/camera/zedxm/imu/data',
                  '/vehicle/status/velocity_status']
+
+
+def test_trial_inputs_and_limits_are_recorded_together():
+    required = {'/track1/localization/status', '/track1/localization/imu',
+                '/track1/localization/verified_pose', '/track1/stages/status',
+                '/track1/stages/limit', '/planning/scenario_planning/max_velocity_default',
+                '/planning/scenario_planning/max_velocity', '/api/operation_mode/state',
+                '/sensing/camera/zedxm/imu/data', '/sensing/imu/imu_data'}
+    assert required.issubset(topics('run_topics.txt'))

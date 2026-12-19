@@ -20,7 +20,6 @@ extra=(
     /initialpose3d /localization/twist_estimator/twist_with_covariance
     /localization/pose_twist_fusion_filter/biased_pose_with_covariance
     /track1/ndt_test/{status,correction}
-    /track1/stages/{status,limit} /planning/scenario_planning/max_velocity_default
     /localization/pose_estimator/exe_time_ms
     /localization/pose_estimator/initial_pose_with_covariance
     /localization/pose_estimator/initial_to_result_distance

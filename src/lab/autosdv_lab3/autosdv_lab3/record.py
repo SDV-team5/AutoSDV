@@ -49,6 +49,12 @@ RUN_EXTRA = [
     '/api/planning/steering_factors',
     '/map/pointcloud_map',                # the team's map, for the scan-to-map grade
     '/localization/util/downsample/pointcloud',  # NDT's own input: the scan-to-map measure
+    '/track1/localization/status',
+    '/track1/localization/imu',
+    '/track1/localization/verified_pose',
+    '/track1/stages/status',
+    '/track1/stages/limit',
+    '/planning/scenario_planning/max_velocity_default',
 ]
 
 
