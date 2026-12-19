@@ -48,7 +48,7 @@ def test_signed_arc_and_connectors(version, sign):
     assert math.hypot(a['x']-b['x'], a['y']-b['y']) == pytest.approx(.16)
 
 
-@pytest.mark.parametrize('version', ['v3.1', 'v3.2', 'v3.3', 'v4.1', 'v4.2'])
+@pytest.mark.parametrize('version', ['v3.1', 'v3.2', 'v3.3', 'v4.1', 'v4.2', 'v4.3'])
 def test_one_route_requires_distinct_stops(version):
     c = Course(map_directory(version))
     g = Governor(c, 1, 4)

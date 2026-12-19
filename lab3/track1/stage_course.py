@@ -30,7 +30,7 @@ class Course:
         track = yaml.safe_load((folder / 'track.yaml').read_text())
         lanes = road_chain(folder)
         if track.get('stage_protocol') != 1:
-            raise ValueError('staged operation needs v3.1, v3.2, v3.3, v4.1 or v4.2')
+            raise ValueError('staged operation needs v3.1, v3.2, v3.3, v4.1, v4.2 or v4.3')
         self.key = map_key(folder)
         self.ids = [lane.id for lane in lanes]
         lines = [lane.mapped_centerline for lane in lanes]

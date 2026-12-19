@@ -25,7 +25,7 @@ def arguments(argv=None):
     parser.add_argument('--config', type=Path, default=DEFAULT_CONFIG)
     parser.add_argument('--car', choices=CARS)
     maps = parser.add_mutually_exclusive_group(required=True)
-    maps.add_argument('--map', type=map_directory, help='v2.1, v2.1-trial, v2.2, v3.0, v3.1, v3.2, v3.3, v4.1, v4.2, draft or a complete map folder')
+    maps.add_argument('--map', type=map_directory, help='v2.1, v2.1-trial, v2.2, v3.0, v3.1, v3.2, v3.3, v4.1, v4.2, v4.3, draft or a complete map folder')
     maps.add_argument('--pcd', type=Path, help='single local PCD without a registered Lanelet map')
     parser.add_argument('--after', type=float, metavar='SECONDS',
                         help='time with fresh NDT, EKF and wheel/gyro twist after initialization (default 10)')
@@ -41,8 +41,8 @@ def arguments(argv=None):
     args = parser.parse_args(argv)
     if args.mode == 'entry' and (args.after is not None or args.map is None
                                  or args.map.name not in ('track1-v3.1', 'track1-v3.2', 'track1-v3.3',
-                                                           'track1-v4.1', 'track1-v4.2')):
-        parser.error('entry requires --map v3.1, v3.2, v3.3, v4.1 or v4.2 and uses positions instead of --after')
+                                                           'track1-v4.1', 'track1-v4.2', 'track1-v4.3')):
+        parser.error('entry requires --map v3.1, v3.2, v3.3, v4.1, v4.2 or v4.3 and uses positions instead of --after')
     if args.after is None:
         args.after = 10.
     if args.replay and args.zed_serial is not None:

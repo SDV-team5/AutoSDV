@@ -6,8 +6,9 @@
 | v3.3 | Clockwise | December 14 | 1.375 m |
 | v4.1 | Clockwise | December 19, open door | 1.375 m |
 | v4.2 | Counterclockwise | December 19, open door | 1.375 m |
+| v4.3 | Compact clockwise | December 19, open door | 1.020 m |
 
-The six U-turn lanelets in the three new maps have a 1.26 km/h (0.35 m/s)
+The six U-turn lanelets in v3.3 and the v4 maps have a 1.26 km/h (0.35 m/s)
 limit. The lane widens from 0.70 m to about 0.89 m. The wider arc starts
 earlier and the approach and exit blend into the two corridor legs.
 The first left turn, parking stops and speed section retain their geometry.
@@ -24,7 +25,7 @@ straight the same walls appeared displaced by about 1.1 m relative to the
 alignment at the elevator. A single transform placed the straight on a wall.
 The cause of the disagreement has not been established.
 
-Both v4 folders contain the same **registered subset** of 195,504 points
+All v4 folders contain the same **registered subset** of 195,504 points
 from this scan. Point-to-plane registration against the December 14 geometry
 was fitted separately for the elevator, corridor, parking and straight sections.
 Away from the elevator, points had to match a surface in the reference
@@ -38,7 +39,7 @@ The common v4 frame applies +1.0478° yaw and translation
 elevations, parking boxes, headings, obstacle and timing marks move together.
 Use the files as a set. The raw PCD and saved v3 poses cannot be substituted.
 
-| RViz location | v3.3 position and heading | v4.1 or v4.2 position and heading |
+| RViz location | v3.3 position and heading | v4.1, v4.2 or v4.3 position and heading |
 |---|---|---|
 | Start on 2106 | (2.02, −0.32), +177.3° | (2.33, −0.25), +178.3° |
 | Stage 4 setup on 2396 | (−19.90, 25.41), +25.7° | (−20.06, 25.07), +26.7° |
@@ -57,7 +58,40 @@ lab3/track1.sh ndt-test --mode baseline --map v4.1
 ./launch.sh --map v4.1 --follow-line --dry-run
 ```
 
-## Inset U-turn centerlines
+## Compact clockwise turn (v4.3)
+
+Select this version explicitly with `./launch.sh --map v4.3 --follow-line`.
+The existing v4.1 map remains available. The six turn lanelets use new
+centerlines and boundaries, with the same stop signs, bend limits and scan.
+The rear axle starts turning 1.33 m into the nominal 4 m lobby. Steering
+builds over 1.11 m to a 1.02 m main radius, then unwinds into the return
+leg. The deepest point is 0.53 m closer to the entrance than on v4.1.
+
+![Lanelet2 paths on the wall returns](figures/v43-compact.png)
+
+Car C bag `rosbag2_2026_12_19-15_00_56` contains the same 195,504 map
+points. There are no route or control command messages. The last lobby
+pass at 244–262 s is the manual run identified by the driver. Integrating
+wheel speed and base-link yaw rate over 249.5–256.5 s gives a distance
+per radian of about 0.96 m. The plot starts at the EKF pose at 244 s.
+Wheel slip, yaw bias and initial pose error can shift this estimate.
+Even on that pass NDT and interpolated EKF positions at matched timestamps
+differed by up to 1.04 m. This difference does not measure absolute error.
+
+![Wheel and gyro estimate and localization disagreement](figures/v43-manual.png)
+
+In 33 bicycle trials per map the smallest body clearance to the wall
+returns increased from 0.338 m to 0.557 m. All 33 compact runs finished
+within the mapped road. In a separate steering limit sweep the compact
+route stayed in bounds at a minimum achievable radius of 1.10 m but
+left the lane in all three trials at 1.15 m. Check actual steering on
+Car C. The model does not simulate LiDAR acquisition or NDT convergence.
+
+```bash
+lab3/track1.sh compare-turns --elevator --map v4.1 --map v4.3 --out /tmp/compact.csv
+```
+
+## Earlier inset U-turn centerlines (through v4.2)
 
 Only the authored XY centerlines in 2435, 2489, 2498, 2476, 2521 and 2512
 changed. The wider clockwise and counterclockwise loops start the main arc

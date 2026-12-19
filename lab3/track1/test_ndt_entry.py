@@ -11,7 +11,7 @@ from ndt_entry import EntryGate, pose_xy_yaw
 from ndt_test import arguments, stack_options
 
 
-@pytest.mark.parametrize('version', ['v3.1', 'v3.2', 'v3.3', 'v4.1', 'v4.2'])
+@pytest.mark.parametrize('version', ['v3.1', 'v3.2', 'v3.3', 'v4.1', 'v4.2', 'v4.3'])
 def test_entry_edges_and_manual_launch(version, tmp_path, monkeypatch):
     monkeypatch.delenv('FIELD_CAR', raising=False)
     args = arguments(['--mode', 'entry', '--map', version, '--replay'])
@@ -68,7 +68,7 @@ def approach(version='v3.1'):
     return g
 
 
-@pytest.mark.parametrize('version', ['v3.1', 'v3.2', 'v3.3', 'v4.1', 'v4.2'])
+@pytest.mark.parametrize('version', ['v3.1', 'v3.2', 'v3.3', 'v4.1', 'v4.2', 'v4.3'])
 def test_one_way_hold_and_recovery(version):
     g = approach(version)
     assert g.end-g.start == pytest.approx(4.572, abs=.001)
