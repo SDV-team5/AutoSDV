@@ -144,6 +144,9 @@ def main():
         rclpy.init(args=[])
         node = rclpy.create_node('track1_rviz_speed')
         try:
+            if 'steering_trial_ratio' in settings:
+                from steering_trial import verify
+                verify(node, stack, settings['steering_trial_ratio'])
             run(node, course, settings, stack)
         finally:
             node.destroy_node()

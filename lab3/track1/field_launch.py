@@ -11,6 +11,7 @@ import yaml
 
 from field_config import CARS, DEFAULT_CONFIG, POSE_SOURCES, ROOT, configured_map, load_config, select_car, select_serial
 from map_dir import map_directory
+import steering_trial
 from imu_profile import describe, vehicle_options
 
 
@@ -23,6 +24,8 @@ def main():
     parser.add_argument('--follow-line', action=argparse.BooleanOptionalAction)
     parser.add_argument('--staged', action=argparse.BooleanOptionalAction)
     parser.add_argument('--zed-serial', metavar='SN')
+    parser.add_argument('--steer-ratio', type=int, choices=steering_trial.RATIOS,
+                        help='Car C RViz steering trial only, cap requests at 0.35 m/s')
     parser.add_argument('--dry-run', action='store_true', help='prepare and display settings without starting nodes')
     args = parser.parse_args()
     try:
@@ -54,6 +57,19 @@ def main():
     params = Path(tempfile.mkdtemp(prefix='track1-field.'))
     tool = ROOT / 'lab3/track1.sh'
     speed_file = params / ('track1_stages.yaml' if staged or rviz_speed else 'track1_field.yaml')
+    if args.steer_ratio is not None:
+        if car != 'car_c' or not rviz_speed:
+            parser.error('--steer-ratio requires Car C, a Track 1 stage map and --no-staged')
+        try:
+            steering_trial.select(params/'steering', args.steer_ratio)
+        except (OSError, LookupError, ValueError, RuntimeError, yaml.YAMLError) as exc:
+            parser.error(str(exc))
+        # Pass the same ceiling to the governor, its heartbeat key and the speed node.
+        cfg.max_speed_mps = min(cfg.max_speed_mps, steering_trial.SPEED_CAP)
+        settings = yaml.safe_load(args.config.read_text())
+        settings.update(map=str(folder.resolve()), max_speed_mps=cfg.max_speed_mps)
+        args.config = params/'trial.yaml'
+        args.config.write_text(yaml.safe_dump(settings))
     slow = min(cfg.course_speed_mps, cfg.max_speed_mps)
     print(f'Track 1 {car} | {folder} | ZED {serial or "auto"} | pose_source:={pose_source} | '
           f'follow_line={follow} | staged={staged}\n'
@@ -61,9 +77,10 @@ def main():
           f'obstacle clearance request {cfg.obstacle_stop_margin_m:g} m | {params}', flush=True)
     try:
         if staged or rviz_speed:
-            print(f'Stage 4 average target {cfg.target_average_mps:g} m/s', flush=True)
-            if cfg.target_average_mps >= cfg.max_speed_mps:
-                print('The run ceiling leaves no room to reach the target average with a slowdown.', flush=True)
+            if args.steer_ratio is None:
+                print(f'Stage 4 average target {cfg.target_average_mps:g} m/s', flush=True)
+                if cfg.target_average_mps >= cfg.max_speed_mps:
+                    print('The run ceiling leaves no room to reach the target average with a slowdown.', flush=True)
             cmd = [tool, 'stages', '--config', args.config.resolve(), '--car', car, '--map', folder]
             if car == 'car_c' and serial is not None:
                 cmd.extend(['--zed-serial', str(serial)])
@@ -73,6 +90,9 @@ def main():
             else:
                 # The existing expiring heartbeat also protects the regular RViz route.
                 settings = yaml.safe_load(speed_file.read_text())
+                if args.steer_ratio is not None:
+                    settings['steering_trial_ratio'] = args.steer_ratio
+                    settings['track1_stage_key'] += f'/steer-{args.steer_ratio}'
                 settings['track1_stage_key'] += '/rviz'
                 settings.update(source_map=str(folder.resolve()), course_speed_mps=slow,
                                 target_average_mps=cfg.target_average_mps,

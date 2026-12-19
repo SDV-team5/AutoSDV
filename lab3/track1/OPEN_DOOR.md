@@ -51,6 +51,34 @@ lab3/track1.sh prepare-line v3.4 "$out/v3.4"
 lab3/track1.sh compare-turns --elevator --map "$out/v3.2" --map "$out/v3.4" --out "$out/turns.csv"
 ```
 
+## Car C steering trial on v3.4
+
+Start with the car stopped and Auto disengaged. Use the sourced vehicle workspace.
+The trial keeps the installed Car C profile intact and changes the ratio in a
+temporary copy. A normal launch without `--steer-ratio` uses the installed
+settings, including the ordinary Stage 4 speed profile.
+
+```bash
+./launch.sh --car car_c --map v3.4 --follow-line --no-staged --steer-ratio 150 --dry-run
+./launch.sh --car car_c --map v3.4 --follow-line --no-staged --steer-ratio 150
+```
+
+Wait for `Verified Car C steering ratio 150.0 and 0.349 rad limit`. The RViz
+speed node withholds its heartbeat until the actuator parameters match. A
+dry run only checks the prepared files. The trial caps speed requests at
+0.35 m/s throughout the route. Measure actual wheel speed separately.
+This RViz mode has no Enter prompt. Verify localization and the short goal
+before engaging Auto.
+
+Use 132 for a low-speed baseline. Test both steering directions in a clear
+area with manual takeover available before trying the elevator. Check for
+binding, overshoot and speed surges. Stop and restart between trials.
+150, 160 and 165 are calibration candidates, not measured gains. Compare
+wheel distance divided by absolute IMU yaw change in radians over a steady
+arc with the 1.02 m reference. Steering status echoes the command.
+Do not use the Lab 2 PWM-offset fit directly here, as it omits the 13-count
+deadband.
+
 ## Open-door scan
 
 The 329,808-point source was recorded on December 19 and saved at 10:13
