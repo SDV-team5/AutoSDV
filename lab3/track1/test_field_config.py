@@ -151,7 +151,7 @@ def test_rviz_launch_and_planning_rate(tmp_path):
         folder = Path(opts['rc_corner_config_dir'])
         speed = yaml.safe_load(Path(opts['speed_limit_config']).read_text())
         assert speed['track1_stage_key'].endswith('/rviz')
-        assert speed['max_speed_mps'] == 2. and speed['course_speed_mps'] == .5
+        assert speed['max_speed_mps'] == 2.5 and speed['course_speed_mps'] == .5
         def params(name):
             return yaml.safe_load((folder/(name+'.param.yaml')).read_text())['/**']['ros__parameters']
         assert params('behavior_path_planner')['planning_hz'] == rate

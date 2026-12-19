@@ -50,7 +50,7 @@ The computer labelled B is on the C chassis. Edit the commented
 [launch.yaml](../launch.yaml) before the session. Both `./launch.sh` and
 `lab3/track1/run.sh` select `car_c`, CUDA NDT, v3.3 and RViz goal mode.
 The normal ceiling is 0.50 m/s. A qualifying Stage 4 route can request up
-to 2.0 m/s after the bump. The physical chassis selects `car_b` or `car_c`.
+to 2.5 m/s after the bump. The physical chassis selects `car_b` or `car_c`.
 They refuse a conflicting `FIELD_CAR`. Set `pose_source: ndt` for CPU or
 `pose_source: cuda_ndt` for GPU. The mapping launcher always uses
 `car_c` and `record_map.sh` records the active sensors. The marked draft
@@ -165,10 +165,10 @@ check the car is stopped, resolve the cause and reset the route before trying ag
 
 Stage 4 targets **1.05 m/s over the full segment** and requests 1 m/s up to
 and across the bump. Acceleration starts only after the bump window and entry
-into 2410. The rehearsal ceiling is **2 m/s**. The governor reduces the
+into 2410. The Track 1 ceiling is **2.5 m/s**. The governor reduces the
 request near the peak to limit overshoot and brakes before the 2 km/h
 lanelet 2417. Autoware handles the final stop.
-The real Car C speed PID and the 8 km/h map tag on 2410 are unchanged.
+Lanelet 2410 allows 9 km/h on v3.1–v3.4 and v4.1–v4.3. The Car C speed PID is unchanged.
 
 The v2 benchmark reports the first-section average, bump range, measured peak,
 overall average, speed points and finish error. The scoring threshold is

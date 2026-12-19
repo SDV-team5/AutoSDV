@@ -6974,7 +6974,7 @@
     <member type="way" role="right" ref="2415"/>
     <tag k="type" v="lanelet"/>
     <tag k="subtype" v="road"/>
-    <tag k="speed_limit" v="8"/>
+    <tag k="speed_limit" v="9"/>
     <tag k="location" v="urban"/>
     <tag k="one_way" v="yes"/>
   </relation>

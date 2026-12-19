@@ -81,7 +81,7 @@ def test_live_launcher_uses_marked_geometry_and_lab3_car_settings(tmp_path):
     from stage_course import Course, Governor
     settings = yaml.safe_load(cfg.read_text())
     assert settings['track1_stage_key'] == Governor(Course(ros_sim.map_directory('v3.2')), 1, 4).key
-    assert settings['max_speed_mps'] == 2.
+    assert settings['max_speed_mps'] == 2.5
     with pytest.raises(subprocess.CalledProcessError):
         arguments('launch.sh', '--staged', '--map', 'v3.0')
     env['FIELD_CAR'] = 'car_b'

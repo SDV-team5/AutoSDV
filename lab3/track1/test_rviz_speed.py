@@ -72,23 +72,25 @@ def test_route_must_include_speed_lane_and_exit():
 
 
 @pytest.mark.parametrize('version', ['v3.1', 'v3.2', 'v3.3', 'v3.4', 'v4.1', 'v4.2', 'v4.3'])
-def test_rviz_no_enter_and_no_acceleration_after_relocation(version):
+@pytest.mark.parametrize('ceiling', [2., 2.5, 3.])
+def test_rviz_no_enter_and_no_acceleration_after_relocation(version, ceiling):
     c = Course(map_directory(version))
-    g = FieldLimits(c, dict(course_speed_mps=.5, target_average_mps=1.05, max_speed_mps=2.))
+    g = FieldLimits(c, dict(course_speed_mps=.5, target_average_mps=1.05, max_speed_mps=ceiling))
     assert c.obstacle_zone(c.seam[2352]+2.) and not c.obstacle_zone(c.seam[2476])
     assert g.step(0., c.fast, .5, True) == .5 and g.phase == 'no approach'
     assert g.step(.05, c.fast, .5, False) == .5
     peak = 0.
+    requested_peak = min(ceiling, 2.5)
     for i, s in enumerate(np.arange(c.gates[4]-1., c.finish, .05)):
-        v = 1. if s < c.fast else 1.8
+        v = 1. if s < c.fast else requested_peak-.2
         cap = g.step(.1+.05*i, s, v, True)
-        assert 0 < cap <= min(2., c.limit(s))
+        assert 0 < cap <= min(ceiling, c.limit(s))
         if s < c.fast:
             assert cap <= 1.
         if s > c.brake_end-.25:
             assert cap <= c.limit(c.brake_end)
         peak = max(peak, cap)
-    assert peak == 2.
+    assert peak == requested_peak
     assert g.step(50., c.fast, .5, True) == 0.
     assert g.step(50.05, c.fast, .5, True) == .5
     assert g.step(50.1, c.fast, .5, False) == .5

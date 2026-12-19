@@ -11,7 +11,7 @@ map, mode, stage range, NDT, ZED and speed settings. Each setting lists its
 valid choices. For this chassis keep **`car: car_c`**, even on computer B.
 Car C defaults to **ZED 51152367**. Confirm it is connected at the expected
 mount. Its startup reading can change each time the camera opens.
-The Stage 4 ceiling is **2.0 m/s** and the whole-section target is
+The Stage 4 ceiling is **2.5 m/s** and the whole-section target is
 **1.05 m/s**. The target leaves a 5% margin over the scoring threshold
 when achieved. See [the v2 checks](#5-final-challenge-v2).
 
@@ -105,7 +105,7 @@ that version for the bag name and benchmark in B.
 ./launch.sh
 ```
 
-Check A for `RViz goal mode | no Enter` and the 2 m/s ceiling.
+Check A for `RViz goal mode | no Enter` and the 2.5 m/s ceiling.
 The installed speed node may mention staged control and waiting at zero.
 The launcher supplies its requests automatically in this mode.
 Keep A running. Do not run the separate stages terminal in RViz mode.
@@ -138,7 +138,7 @@ lab3/track1.sh live-log --hz 5
    no stage prompts. The two mapped parking stops remain active.
 4. The usual limit is 0.50 m/s with lower caps on bends. The Stage 4
    approach rises to 0.69 m/s, then 1.00 m/s over the bump. The fast phase
-   ramps toward 2.00 m/s (7.2 km/h) on 2410 and trims 0.025 m/s near
+   ramps toward 2.50 m/s (9 km/h) on 2410 and trims 0.025 m/s near
    the peak. It brakes before 2417. Watch the measured wheel speed.
    The cap limits requests. The car can overshoot. Intervene on drift,
    sustained overspeed, missing topics, MRM or unexpected motion.
@@ -495,8 +495,8 @@ then crashed during shutdown. Check for old processes before relaunching.
 | Obstacle | Measure from the front of the car. The planner requests 0.65 m. Verify at least 0.50 m of actual clearance, then continued travel after removal. |
 | Speed | At least 1 m/s average across Stage 4 is required. The peak alone counts for up to 10 points. Below 2.0 earns zero peak points, exactly 2.0 earns 6, 2.5 earns 8 and 3.0 earns 10. Slowing down earns up to 5 more. |
 
-There is **no one-second peak hold**. With a 2.0 m/s ceiling, only a
-measured peak of exactly 2.0 can earn peak points within that ceiling.
+There is **no one-second peak hold**. The 2.5 m/s setting limits requests.
+Use the measured peak for scoring.
 The rehearsal benchmark keeps the official 1 m/s minimum separate from
 our 1.05 m/s target. It measures from crossing into 2385 until the first
 measured stop near the inset goal in 2417. The approach-to-bump average
@@ -505,7 +505,7 @@ is diagnostic. Check the physical timing marks against the map.
 **Allow for a narrow margin.** The earlier [48 RC simulations](../lab3/track1/FIELD_REPORT.md#final-challenge-v2-rehearsal)
 averaged 1.010–1.019 m/s with measured peaks of 1.981–1.993 m/s.
 They cleared the official average but missed our 1.05 target and earned
-zero peak points. Keep the 2.0 m/s ceiling for the first trial. Inspect the
+zero peak points. Inspect the
 bag's `average_margin_mps` and `peak_mps` before judging performance.
 The benchmark reports a failed peak check even when the average qualifies.
 

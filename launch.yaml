@@ -43,9 +43,9 @@ zed_serial:
 # m/s. Positive up to 1.0 for ordinary driving and staged sections 1 through 3.
 course_speed_mps: 0.50
 # m/s. Positive up to 3.0. Upper bound on requests for the entire run, including
-# Stage 4. Lower lane limits and the braking profile still apply. The v3 fast
-# lane is 8 km/h (2.22 m/s). A measured peak below 2.0 earns zero peak points.
-max_speed_mps: 2.0
+# Stage 4. Lower lane limits and the braking profile still apply.
+# Lanelet 2410 on the staged maps caps the fast straight at 9 km/h (2.5 m/s).
+max_speed_mps: 2.5
 
 # m/s. Whole Stage 4 pacing target, 1.0..3.0. The official minimum is 1.0.
 # Aim 5% higher to allow for tracking errors. The run ceiling, bump, lane

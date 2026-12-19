@@ -9,7 +9,7 @@ from marked_bench import road_chain
 
 SLOW = 0.50
 APPROACH = 1.0
-MAX_SPEED = 2.0
+MAX_SPEED = 2.5
 TARGET_AVERAGE = 1.05
 BUMP_HALF = .50  # provisional extra distance each side of the mapped centre
 HOLD = .75

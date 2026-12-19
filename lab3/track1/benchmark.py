@@ -8,7 +8,7 @@ import yaml
 
 from map_dir import map_directory
 from challenge import peak_points
-from stage_course import APPROACH, BUMP_HALF, Course, MAX_SPEED, STATUS_TOPIC, STOPPED
+from stage_course import APPROACH, BUMP_HALF, Course, STATUS_TOPIC, STOPPED
 from autosdv_speed_limit.speed_limit import SELECTED_TOPIC, STAGE_REQUEST, TOPIC, track1_ceiling
 
 ODOM = '/localization/kinematic_state'
@@ -63,7 +63,8 @@ def grade(course, poses, wheels, events):
     using_rviz = bool(rviz) and not any(e.get('event') == 'permission' for e in events)
     # Preserve the settings used on the car even if launch.yaml changes after recording.
     settings = rviz[0] if using_rviz else grants[0] if grant is not None else {}
-    ceiling = track1_ceiling(settings.get('max_speed_mps', MAX_SPEED))
+    # Legacy permission messages predate configurable ceilings.
+    ceiling = track1_ceiling(settings.get('max_speed_mps', 2.0))
     target = settings.get('target_average_mps')
     if target is not None and (type(target) not in (int, float) or not 1. <= target <= 3.):
         raise ValueError('invalid average target in permission')

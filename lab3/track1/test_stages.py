@@ -51,6 +51,7 @@ def test_signed_arc_and_connectors(version, sign):
 @pytest.mark.parametrize('version', ['v3.1', 'v3.2', 'v3.3', 'v3.4', 'v4.1', 'v4.2', 'v4.3'])
 def test_one_route_requires_distinct_stops(version):
     c = Course(map_directory(version))
+    assert c.limit(c.fast) == 2.5 and c.limit(c.brake_end) == pytest.approx(2/3.6)
     g = Governor(c, 1, 4)
     t = 0.
     seen = []
@@ -82,6 +83,8 @@ def test_gate_and_expiring_heartbeat(course):
     g = Governor(course, 4, 4)
     with pytest.raises(ValueError, match='permission line'):
         g.step(0., course.gates[4]-.30, 0.)
+    assert staged_limit(2.5, .1, .1, 1, MAX_SPEED) == 2.5
+    assert staged_limit(2.51, .1, .1, 1, MAX_SPEED) == 0.
     assert staged_limit(1.98, .1, .1, 1) == 1.98
     for args in [(2.01, 0, 0, 1), (1., .4, 0, 1), (1., 0, .4, 1), (1., 0, -.1, 1),
                  (1., 0, 0, 2), (math.nan, 0, 0, 1), (1., 0, 0, 0)]:
@@ -97,12 +100,14 @@ def test_stage4_bump_peak_and_early_braking(course):
     assert g.step(9.6, course.bump, 1.) == 1.
     assert g.phase == 'bump'
     highest = 0.
-    for i in range(75):
-        v = min(1.98, 1.+i*.04)
-        cap = g.step(10.5+i*.05, course.fast+i*.09, v)
+    s = course.fast
+    for i in range(80):
+        v = min(2.38, 1.+i*.045)
+        cap = g.step(10.5+i*.05, s, v)
+        s += v*.05
         highest = max(highest, cap)
         assert 0 < cap <= MAX_SPEED
-    assert g.peak == 1.98 and highest == MAX_SPEED and cap < highest
+    assert g.peak == 2.38 and highest == MAX_SPEED == 2.5 and cap < highest
     assert g.step(15., course.brake_end-.25, 1.) <= course.limit(course.brake_end)
     assert g.phase == 'brake'
 
