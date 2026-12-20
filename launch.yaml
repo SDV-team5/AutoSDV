@@ -37,7 +37,7 @@ through: 4
 # --zed-serial overrides ZED_SERIAL, which overrides this table. Mapping
 # always reads car_c. Replay never opens a camera. Verify the mount on site.
 zed_serial:
-  car_c: 51152367
+  car_c: 50838800  # Rear ZED X Mini and its IMU
   car_b: null
 
 # m/s. Positive up to 1.0 for ordinary driving and staged sections 1 through 3.

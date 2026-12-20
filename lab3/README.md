@@ -290,7 +290,9 @@ for a field run or a mapping session. Run only one stack at a time.
 lab3/mapping.sh --zed-serial "$SN"
 ```
 
-The default Car C serial in [launch.yaml](../launch.yaml) is **51152367**.
+Car C defaults to the rear ZED X Mini and its IMU, serial **50838800** in
+[launch.yaml](../launch.yaml). The serial selects the device. Verify the
+mounting transform and yaw direction on the vehicle before enabling Auto.
 The examples above override it for testing. The flag takes precedence over
 `ZED_SERIAL`, which takes precedence over the file. To use automatic selection,
 set `car_c: null` under `zed_serial`, unset the variable and omit the flag.

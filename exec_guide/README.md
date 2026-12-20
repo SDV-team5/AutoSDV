@@ -9,7 +9,7 @@ heading spins, resolve the IMU or mounting issue first.
 Edit [launch.yaml](../launch.yaml) at the repository root for the car,
 map, mode, stage range, NDT, ZED and speed settings. Each setting lists its
 valid choices. For this chassis keep **`car: car_c`**, even on computer B.
-Car C defaults to **ZED 51152367**. Confirm it is connected at the expected
+Car C defaults to the **rear ZED 50838800**. Confirm it is connected at the expected
 mount. Its startup reading can change each time the camera opens.
 The Stage 4 ceiling is **2.5 m/s** and the whole-section target is
 **1.05 m/s**. The target leaves a 5% margin over the scoring threshold
@@ -18,7 +18,7 @@ when achieved. See [the v2 checks](#5-final-challenge-v2).
 | Changes since `fcf5cd4` | What to select |
 |---|---|
 | v3.1 and v3.2 move the second parking stop 16 cm away from the wall and smooth the first left turn. | `--map v3.1` for the counterclockwise elevator loop or `--map v3.2` for clockwise. v3.3 widens the clockwise loop. v4.1 and v4.2 add the open door. |
-| ZED camera and built-in IMU are selected together by chassis. | `zed_serial.car_c` is 51152367. Car B uses automatic selection. |
+| ZED camera and built-in IMU are selected together by chassis. | `zed_serial.car_c` is 50838800. Car B uses automatic selection. |
 | Car C uses zero fixed gyro offsets from this checkout. | Run `lab3/track1.sh imu-check` at rest after each start. Add `--drive` with the driving stack. |
 | The live launcher and manual NDT test share a matcher selection. | Set `pose_source: ndt` for Autoware CPU or `pose_source: cuda_ndt` for CUDA (default). |
 | A new manual test withholds NDT only at the first turn. | `lab3/track1.sh ndt-test --mode entry --map v3.1`. Always spell out the mode. Omitting it requests timed NDT shutdown. |
@@ -47,7 +47,7 @@ command prepares the temporary files without starting ROS nodes.
 ./launch.sh --dry-run
 ```
 
-Check for `vehicle_id:=car_c`, `ZED 51152367`, `gyro offsets 0/0/0` and an absolute path to
+Check for `vehicle_id:=car_c`, `ZED 50838800`, `gyro offsets 0/0/0` and an absolute path to
 [imu_car_c.param.yaml](../src/lab/autosdv_lab3/config/localization/imu_car_c.param.yaml)
 inside this checkout. This change alone needs **no rebuild, fork or submodule
 update** on a working car. The field launcher, manual NDT test, mapping and
@@ -289,7 +289,7 @@ Auto during either manual test.
 
 **Terminal A** · With all stacks stopped, list the cameras. Match the
 [serial number](https://support.stereolabs.com/articles/8431598864-how-can-i-get-the-serial-number-of-my-camera)
-to its physical mount with the TA. If 51152367 is missing or on the wrong
+to its physical mount with the TA. If 50838800 is missing or on the wrong
 mount, stop and set the verified Car C serial in `launch.yaml` before starting
 the stack. Restart all terminals after a change.
 

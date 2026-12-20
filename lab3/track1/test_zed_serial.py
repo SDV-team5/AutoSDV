@@ -24,7 +24,7 @@ def test_live_selection_and_replay(monkeypatch):
     monkeypatch.delenv('FIELD_CAR', raising=False)
     monkeypatch.delenv('ZED_SERIAL', raising=False)
     args = ['--map', 'v3.1']
-    assert arguments(args).zed_serial == 51152367
+    assert arguments(args).zed_serial == 50838800
     assert arguments(args + ['--car', 'car_b']).zed_serial is None
     monkeypatch.setenv('ZED_SERIAL', '50123456')
     assert arguments(args).zed_serial == 50123456
@@ -79,7 +79,7 @@ def test_launchers_select_only_in_child(tmp_path, script, args):
     env.pop('ZED_SERIAL')
     result = subprocess.check_output(cmd[:-1], env=env, text=True, cwd=tmp_path)
     child = Path(result.splitlines()[-1]) / config.relative_to(tmp_path)
-    assert yaml.safe_load(child.read_text())['/**']['ros__parameters']['general']['serial_number'] == 51152367
+    assert yaml.safe_load(child.read_text())['/**']['ros__parameters']['general']['serial_number'] == 50838800
     if script == 'launch.sh':
         settings = yaml.safe_load((root/'launch.yaml').read_text())
         settings['zed_serial'] = None
