@@ -103,15 +103,16 @@ def test_invalid_input(args):
         arguments(args)
 
 
-def test_v45_manual_dr_no_driving_components(tmp_path):
-    args = arguments(['--car', 'car_c', '--mode', 'turn_dr', '--map', 'v4.5'])
+@pytest.mark.parametrize('version', ['v4.5', 'v4.6'])
+def test_manual_dr_no_driving_components(tmp_path, version):
+    args = arguments(['--car', 'car_c', '--mode', 'turn_dr', '--map', version])
     opts = stack_options(args, tmp_path)
     for key in ('launch_planning', 'launch_control', 'launch_vehicle_interface', 'use_speed_limit'):
         assert opts[key] == 'false'
     assert opts['launch_sensing_driver'] == 'true'
     for extra in (['--car', 'car_b'], ['--after=4'], ['--candidate']):
         with pytest.raises(SystemExit):
-            arguments(['--mode', 'turn_dr', '--map', 'v4.5', *extra])
+            arguments(['--mode', 'turn_dr', '--map', version, *extra])
     with pytest.raises(SystemExit):
         arguments(['--mode', 'turn_dr', '--map', 'v4.3'])
 

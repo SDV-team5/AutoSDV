@@ -129,7 +129,9 @@ with matching options after the stack starts to verify a staged or RViz profile.
 | `v4.3` | `lab3/maps/track1-v4.3` | Compact clockwise loop | `./launch.sh --map v4.3` |
 | `v4.4` | `lab3/maps/track1-v4.4` | Wider clockwise entry | `./launch.sh --map v4.4` |
 | `v4.5` | `lab3/maps/track1-v4.5` | Left-offset clockwise entry | `./launch.sh --map v4.5` |
+| `v4.6` | `lab3/maps/track1-v4.6` | 1.23 m clockwise arc with tapered boundaries | `bash lab3/track1/v46.sh manual-dr` |
 
+See [Car C v4.6 U-turn trials](track1/V46.md) for the new route and comparison.
 See [Car C v4.5 checks](track1/V45.md) for the low-speed steering trial and sensor diagnostics.
 
 For example, run `lab3/track1.sh ros-sim --field --map v2.1 --out tmp/track1`
@@ -147,7 +149,7 @@ and [the correct map poses](track1/OPEN_DOOR.md). Approach 2385 from
 2396 and set the goal on 2417 for Stage 4. A short goal on 2410 or a
 start beyond the bump keeps the ordinary cap. Stale wheel, odometry or NDT
 data requests zero. The Stage 3 LiDAR stop hold and Stage 4 profile are
-available on v3.1–v3.4 and v4.1–v4.5. Other maps retain a fixed cap.
+available on v3.1–v3.4 and v4.1–v4.6. Other maps retain a fixed cap.
 
 **Optional staged mode** uses the same maps and still requires Enter. See the [map comparison and
 test limits](track1/FIELD_REPORT.md#december-15-staged-runs). Use a built
@@ -202,7 +204,7 @@ and across the bump. Acceleration starts only after the bump window and entry
 into 2410. The Track 1 ceiling is **2.5 m/s**. The governor reduces the
 request near the peak to limit overshoot and brakes before the 2 km/h
 lanelet 2417. Autoware handles the final stop.
-Lanelet 2410 allows 9 km/h on v3.1–v3.4 and v4.1–v4.5. The Car C speed PID is unchanged. The speed request rises by at most 1.6 m/s per second and stays within 0.60 m/s above feedback during acceleration.
+Lanelet 2410 allows 9 km/h on v3.1–v3.4 and v4.1–v4.6. The Car C speed PID is unchanged. The speed request rises by at most 1.6 m/s per second and stays within 0.60 m/s above feedback during acceleration.
 
 The v2 benchmark reports the first-section average, bump range, measured peak,
 overall average, speed points and finish error. The scoring threshold is

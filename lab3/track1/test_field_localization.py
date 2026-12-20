@@ -208,7 +208,7 @@ def sample(s, t, station, tilt=0., wall=True, missing=False):
                     lambda seed: (x+.01, y, yaw) if wall else None)
 
 
-@pytest.mark.parametrize('version', ['v3.1', 'v3.2', 'v3.3', 'v3.4', 'v4.1', 'v4.2', 'v4.3', 'v4.5'])
+@pytest.mark.parametrize('version', ['v3.1', 'v3.2', 'v3.3', 'v3.4', 'v4.1', 'v4.2', 'v4.3', 'v4.5', 'v4.6'])
 @pytest.mark.parametrize('mode', ['adaptive', 'turn_dr'])
 def test_synthetic_traversal_at_trial_speed(version, mode):
     s = Selector(Course(map_directory(version)), mode)
@@ -318,7 +318,7 @@ def test_adaptive_preempts_horizontal_drift_before_tilt():
     assert s.phase == 'DEGRADED'
 
 
-@pytest.mark.parametrize('version', ['v3.4', 'v4.3', 'v4.5'])
+@pytest.mark.parametrize('version', ['v3.4', 'v4.3', 'v4.5', 'v4.6'])
 @pytest.mark.parametrize('mode', ['turn_dr', 'adaptive'])
 def test_biased_turn_with_synthetic_ranges_from_map(version, mode):
     # Simulate noisy bearings to nearby map walls. No vehicle dynamics or real EKF.
@@ -423,11 +423,12 @@ def test_bridge_reports_estimate_residual_and_waits_for_stop():
     assert not b.bias.calibrated
 
 
-def test_v45_hold_precedes_sparse_scan_and_is_directional():
-    course = Course(map_directory('v4.5'))
+@pytest.mark.parametrize('version,lead', [('v4.5', 2.8), ('v4.6', 2.89)])
+def test_hold_precedes_sparse_scan_and_is_directional(version, lead):
+    course = Course(map_directory(version))
     s = Selector(course, 'turn_dr')
     assert course.pose(s.entry)[1] == pytest.approx(-6.58, abs=.02)
-    assert Selector(course, 'adaptive').entry == pytest.approx(s.entry+1.4)
+    assert Selector(course, 'adaptive').entry == pytest.approx(s.entry+lead-1.4)
     a, _ = course.project(-22., -4.65, -92*DEG)
     assert a < s.entry
     for i, station in enumerate(np.arange(a, s.entry+.22, .035)):
@@ -499,8 +500,9 @@ def test_manual_bridge_motion_before_calibration_latches_fault():
     assert not b.selector.fault and not b.manual_moved
 
 
-def test_v45_full_turn_including_bad_ndt_and_first_second_after_exit():
-    course = Course(map_directory('v4.5'))
+@pytest.mark.parametrize('version', ['v4.5', 'v4.6'])
+def test_full_turn_including_bad_ndt_and_first_second_after_exit(version):
+    course = Course(map_directory(version))
     s = Selector(course, 'turn_dr')
     t = 0.
     for station in np.arange(s.entry-.5, s.exit+.7, .035):

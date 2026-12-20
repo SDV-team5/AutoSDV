@@ -69,7 +69,7 @@ def test_live_launcher_uses_marked_geometry_and_lab3_car_settings(tmp_path):
     for name in ('lanelet2_map.osm', 'pointcloud_map.pcd', 'map_projector_info.yaml', 'track.yaml'):
         (alternate / name).symlink_to(course / name)
     assert arguments('launch.sh', '--map', 'alternate')['map_path'] == str(alternate)
-    for version in ('v2.1', 'v2.1-trial', 'v2.2', 'v3.0', 'v3.1', 'v3.2', 'v3.3', 'v3.4', 'v4.1', 'v4.2', 'v4.3', 'v4.4', 'v4.5'):
+    for version in ('v2.1', 'v2.1-trial', 'v2.2', 'v3.0', 'v3.1', 'v3.2', 'v3.3', 'v3.4', 'v4.1', 'v4.2', 'v4.3', 'v4.4', 'v4.5', 'v4.6'):
         selected = arguments('launch.sh', '--map', version, '--no-follow-line')
         assert Path(selected['map_path']) == course.parent / ('track1-' + version)
         assert selected['vehicle_id'] == 'car_c'
@@ -136,7 +136,7 @@ def test_live_launcher_uses_marked_geometry_and_lab3_car_settings(tmp_path):
         arguments('launch.sh', '--map', 'draft', '--follow-line')
 
 
-@pytest.mark.parametrize('version', ['v2.1', 'v2.1-trial', 'v2.2', 'v3.0', 'v3.1', 'v3.2', 'v3.3', 'v3.4', 'v4.1', 'v4.2', 'v4.3', 'v4.4', 'v4.5'])
+@pytest.mark.parametrize('version', ['v2.1', 'v2.1-trial', 'v2.2', 'v3.0', 'v3.1', 'v3.2', 'v3.3', 'v3.4', 'v4.1', 'v4.2', 'v4.3', 'v4.4', 'v4.5', 'v4.6'])
 def test_follow_line_changes_only_tight_lane_speed_limits(version, tmp_path):
     source = ros_sim.map_directory(version)
     original = (source / 'lanelet2_map.osm').read_bytes()
@@ -149,7 +149,7 @@ def test_follow_line_changes_only_tight_lane_speed_limits(version, tmp_path):
         bends = {2435, 2489, 2498, 2476, 2521, 2512}
     if version == 'v3.2':
         bends = {2435, 2521, 2476, 2498, 2489}
-    if version in ('v3.3', 'v3.4', 'v4.1', 'v4.2', 'v4.3', 'v4.4', 'v4.5'):
+    if version in ('v3.3', 'v3.4', 'v4.1', 'v4.2', 'v4.3', 'v4.4', 'v4.5', 'v4.6'):
         bends = set()  # 1.26 km/h is already in the map
     for key in bends:
         expected.find(f"relation[@id='{key}']/tag[@k='speed_limit']").set('v', '1.26')
@@ -211,7 +211,7 @@ def test_watch_distinguishes_backward_motion_from_unsigned_speed():
     assert not watch.direction_conflict()
 
 
-@pytest.mark.parametrize('version', ['v2.1-trial', 'v3.0', 'v3.1', 'v3.2', 'v3.3', 'v3.4', 'v4.1', 'v4.2', 'v4.3', 'v4.4', 'v4.5'])
+@pytest.mark.parametrize('version', ['v2.1-trial', 'v3.0', 'v3.1', 'v3.2', 'v3.3', 'v3.4', 'v4.1', 'v4.2', 'v4.3', 'v4.4', 'v4.5', 'v4.6'])
 def test_compare_elevator_respects_prepared_bend_speeds(tmp_path, version):
     from compare_turns import section
     source = ros_sim.map_directory(version)
@@ -229,7 +229,7 @@ def test_compare_elevator_respects_prepared_bend_speeds(tmp_path, version):
     assert along[-1] > 6. and start[2] < -1.
     assert 6.18 < along[0] < 6.3
     assert min(limits) == pytest.approx(.35)
-    if version in ('v3.1', 'v3.3', 'v3.4', 'v4.1', 'v4.2', 'v4.3', 'v4.4', 'v4.5'):
+    if version in ('v3.1', 'v3.3', 'v3.4', 'v4.1', 'v4.2', 'v4.3', 'v4.4', 'v4.5', 'v4.6'):
         # The continuous bend crosses both 2435 and 2512 on this approach.
         assert max(limits) == pytest.approx(.35)
     else:
@@ -322,7 +322,7 @@ def marked_track():
     return yaml.safe_load((ros_sim.ROOT / 'lab3/maps/track1-marked-draft/track.yaml').read_text())
 
 
-@pytest.mark.parametrize('version', ['draft', 'v3.0', 'v3.1', 'v3.2', 'v3.3', 'v3.4', 'v4.1', 'v4.2', 'v4.3', 'v4.4', 'v4.5'])
+@pytest.mark.parametrize('version', ['draft', 'v3.0', 'v3.1', 'v3.2', 'v3.3', 'v3.4', 'v4.1', 'v4.2', 'v4.3', 'v4.4', 'v4.5', 'v4.6'])
 def test_marked_parking_targets_fit_assigned_lanelets(version):
     folder = ros_sim.map_directory(version)
     lanes = read_lanelets(folder / 'lanelet2_map.osm')
@@ -388,7 +388,7 @@ def test_field_check_distinguishes_a_bay_stop_from_cutting_the_corner(marked_tra
     assert outside_road([inside, missed_bay, cut], folder).tolist() == [False, False, True]
 
 
-@pytest.mark.parametrize('version', ['draft', 'v2.1', 'v2.1-trial', 'v2.2', 'v3.0', 'v3.1', 'v3.2', 'v3.3', 'v3.4', 'v4.1', 'v4.2', 'v4.3', 'v4.4', 'v4.5'])
+@pytest.mark.parametrize('version', ['draft', 'v2.1', 'v2.1-trial', 'v2.2', 'v3.0', 'v3.1', 'v3.2', 'v3.3', 'v3.4', 'v4.1', 'v4.2', 'v4.3', 'v4.4', 'v4.5', 'v4.6'])
 def test_parking_lanelets_have_native_stop_signs(version):
     root = ET.parse(ros_sim.map_directory(version) / 'lanelet2_map.osm')
     ids = [e.get('id') for e in root.getroot() if 'id' in e.attrib]
@@ -471,7 +471,7 @@ printf "%s\\n" "$@"
     assert yaml.safe_load((tmp_path / 'ndt_voxel_grid_param_file.yaml').read_text()) == grid
 
 
-@pytest.mark.parametrize('version', ['draft', 'v2.1', 'v2.1-trial', 'v2.2', 'v3.0', 'v3.1', 'v3.2', 'v3.3', 'v3.4', 'v4.1', 'v4.2', 'v4.3', 'v4.4', 'v4.5'])
+@pytest.mark.parametrize('version', ['draft', 'v2.1', 'v2.1-trial', 'v2.2', 'v3.0', 'v3.1', 'v3.2', 'v3.3', 'v3.4', 'v4.1', 'v4.2', 'v4.3', 'v4.4', 'v4.5', 'v4.6'])
 def test_marked_reference_fits_lanelets_and_field_steering_limits(version):
     # Use the published centerline ways and the car's body dimensions. A direct
     # chord across successive bays or the elevator entrance must fail this check.
@@ -485,7 +485,7 @@ def test_marked_reference_fits_lanelets_and_field_steering_limits(version):
         order += (2427, 2424, 2438) if version != 'v2.2' else (2579, 2529, 2543)
         if version in ('v3.1', 'v4.2'):
             order += (2435, 2489, 2498, 2476, 2521, 2512)
-        elif version in ('v3.2', 'v3.3', 'v3.4', 'v4.1', 'v4.3', 'v4.4', 'v4.5'):
+        elif version in ('v3.2', 'v3.3', 'v3.4', 'v4.1', 'v4.3', 'v4.4', 'v4.5', 'v4.6'):
             order += (2435, 2521, 2476, 2498, 2489, 2512)
         else:
             order += (2435, 2489, 2498, 2462, 2476, 2469, 2521, 2512)
@@ -511,7 +511,7 @@ def test_marked_reference_fits_lanelets_and_field_steering_limits(version):
     assert np.abs(steer).max() <= vehicle.max_steer_angle
     rate_at_field_speed = np.rad2deg(abs(np.diff(steer))) * .5 / ds[1:-1]
     assert rate_at_field_speed.max() < 30.
-    if version in ('v3.1', 'v3.2', 'v3.3', 'v3.4', 'v4.1', 'v4.2', 'v4.3', 'v4.4', 'v4.5'):
+    if version in ('v3.1', 'v3.2', 'v3.3', 'v3.4', 'v4.1', 'v4.2', 'v4.3', 'v4.4', 'v4.5', 'v4.6'):
         # The entry should unwind and turn left again without steering right.
         # Include both joins. steer[0] is centered on points[1].
         seams = np.cumsum([0] + [len(curve) - 1 for curve in curves])
@@ -656,7 +656,7 @@ def test_export_preserves_an_existing_survey_map(tmp_path):
     assert source.read_bytes() == b'survey'
 
 
-@pytest.mark.parametrize('version,sign', [('v3.3', -1), ('v3.4', -1), ('v4.1', -1), ('v4.2', 1), ('v4.3', -1), ('v4.4', -1), ('v4.5', -1)])
+@pytest.mark.parametrize('version,sign', [('v3.3', -1), ('v3.4', -1), ('v4.1', -1), ('v4.2', 1), ('v4.3', -1), ('v4.4', -1), ('v4.5', -1), ('v4.6', -1)])
 def test_main_arc_and_registered_floor(version, sign):
     from scipy.spatial import cKDTree
     from autosdv_lab3.pointcloud_io import read_pcd
@@ -667,7 +667,7 @@ def test_main_arc_and_registered_floor(version, sign):
     steps = np.diff(arc, axis=0)
     ds = np.linalg.norm(steps, axis=1)
     k = 2*np.cross(steps[:-1], steps[1:]) / (ds[:-1]*ds[1:]*np.linalg.norm(arc[2:]-arc[:-2], axis=1))
-    radius = {'v3.4': 1.02, 'v4.3': 1.02, 'v4.4': 1.09, 'v4.5': 1.15}.get(version, 1.375)
+    radius = {'v3.4': 1.02, 'v4.3': 1.02, 'v4.4': 1.09, 'v4.5': 1.15, 'v4.6': 1.23}.get(version, 1.375)
     np.testing.assert_allclose(k, sign/radius, atol=2e-6)
     if version == 'v3.4' or version.startswith('v4.'):
         source = 'v3.2' if version == 'v3.4' else 'v4.1'
@@ -684,7 +684,7 @@ def test_main_arc_and_registered_floor(version, sign):
         assert np.percentile(errors, 95) < .025 and max(errors) < .065
 
 
-@pytest.mark.parametrize('version', ['v3.2', 'v3.3', 'v3.4', 'v4.1', 'v4.2', 'v4.3', 'v4.4', 'v4.5'])
+@pytest.mark.parametrize('version', ['v3.2', 'v3.3', 'v3.4', 'v4.1', 'v4.2', 'v4.3', 'v4.4', 'v4.5', 'v4.6'])
 def test_elevator_reference_body_clearance(version):
     """Include the pinch on both corridor legs as well as the main arc."""
     from compare_turns import section
@@ -695,7 +695,7 @@ def test_elevator_reference_body_clearance(version):
     dx, dy = np.gradient(points, axis=0).T
     poses = np.column_stack((points, np.arctan2(dy, dx)))
     # Regression floor for this map slice, independent of localization error.
-    assert turn_wall_margin(folder, poses) >= {'v3.4': .36, 'v4.3': .55, 'v4.4': .55, 'v4.5': .50}.get(version, .32)
+    assert turn_wall_margin(folder, poses) >= {'v3.4': .36, 'v4.3': .55, 'v4.4': .55, 'v4.5': .50, 'v4.6': .47}.get(version, .32)
 
 
 @pytest.mark.parametrize('version, approach_x', [('v3.4', 1.115), ('v4.3', 1.03), ('v4.4', .95), ('v4.5', 1.10)])
@@ -730,7 +730,8 @@ def test_v34_straight_approach_and_exit():
     assert np.ptp(np.arctan2(delta[:, 1], delta[:, 0])) < .001
 
 
-@pytest.mark.parametrize('before,after,width', [('v4.3', 'v4.4', 1.04), ('v4.4', 'v4.5', 1.18)])
+@pytest.mark.parametrize('before,after,width', [('v4.3', 'v4.4', 1.04), ('v4.4', 'v4.5', 1.18),
+                                                ('v4.5', 'v4.6', None)])
 def test_only_changes_elevator_geometry(before, after, width):
     old, new = [road_chain(ros_sim.map_directory(v)) for v in (before, after)]
     for prev, lane in zip(old, new, strict=True):
@@ -740,4 +741,35 @@ def test_only_changes_elevator_geometry(before, after, width):
                 np.testing.assert_array_equal(getattr(prev, key), getattr(lane, key))
         if lane.id in (2521, 2476, 2498, 2489):
             widths = np.linalg.norm(lane.left[:, :2] - lane.right[:, :2], axis=1)
-            np.testing.assert_allclose(widths, width, atol=1e-6)
+            if after == 'v4.6':
+                # Taper near the walls and preserve the full width on exit.
+                assert widths.min() >= 1.10 and widths.max() <= 1.180001
+                if lane.id == 2489:
+                    np.testing.assert_allclose(widths, 1.18, atol=1e-6)
+            else:
+                np.testing.assert_allclose(widths, width, atol=1e-6)
+
+
+@pytest.mark.parametrize('radius,max_error,min_clearance', [(1.30, .21, .30), (1.35, .30, .22)])
+def test_v46_limited_steering(tmp_path, radius, max_error, min_clearance):
+    """A hypothetical steering limit, independent of the servo ratio."""
+    from autosdv_waypoint_lab.kinematic_bench import BenchParams
+    from autosdv_waypoint_lab.path import CoursePath
+    from autosdv_waypoint_lab.reference.path_tracker import PathTracker
+    from compare_turns import section
+    from marked_bench import turn_metrics, turn_wall_margin
+
+    folder = prepare_map(ros_sim.map_directory('v4.6'), tmp_path / 'map')
+    track = yaml.safe_load((folder / 'track.yaml').read_text())
+    pts, limits, start = section(folder, True, track)
+    vehicle = VehicleGeometry(max_steer_angle=math.atan(VehicleGeometry().wheel_base/radius))
+    path = CoursePath(*pts.T, limits, closed=False, v_max=.35, decel=.6)
+    params = BenchParams(timeout=70., steer_time_constant=.27, pose_noise_std=0., yaw_noise_std=0.)
+    result = run(PathTracker({}, vehicle), path, start, vehicle=vehicle, params=params)
+    poses = np.column_stack([result.x, result.y, result.yaw])
+    bodies = np.asarray([footprint(*pose) for pose in poses])
+    crossed, _, gap, _ = turn_metrics(track, np.asarray(result.t), *poses.T, bodies)
+    assert result.finished and not result.faults and crossed and gap > 0
+    assert result.cross_track_max <= max_error
+    assert not outside_road(bodies, folder).any()
+    assert turn_wall_margin(folder, poses) >= min_clearance

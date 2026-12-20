@@ -26,7 +26,7 @@ def arguments(argv=None):
     parser.add_argument('--config', type=Path, default=DEFAULT_CONFIG)
     parser.add_argument('--car', choices=CARS)
     maps = parser.add_mutually_exclusive_group(required=True)
-    maps.add_argument('--map', type=map_directory, help='v2.1, v2.1-trial, v2.2, v3.0, v3.1, v3.2, v3.3, v3.4, v4.1, v4.2, v4.3, draft or a complete map folder')
+    maps.add_argument('--map', type=map_directory, help='v2.1, v2.1-trial, v2.2, v3.0, v3.1, v3.2, v3.3, v3.4, v4.1, v4.2, v4.3, v4.4, v4.5, v4.6, draft or a complete map folder')
     maps.add_argument('--pcd', type=Path, help='single local PCD without a registered Lanelet map')
     parser.add_argument('--after', type=float, metavar='SECONDS',
                         help='time with fresh NDT, EKF and wheel/gyro twist after initialization (default 10)')
@@ -59,9 +59,9 @@ def arguments(argv=None):
             args.zed_serial = select_serial(cfg, args.zed_serial, args.car)
     except ValueError as exc:
         parser.error(str(exc))
-    if args.mode == 'turn_dr' and (args.car != 'car_c' or args.map != map_directory('v4.5')
-                                   or args.candidate):
-        parser.error('manual turn_dr requires Car C, v4.5 and the standard NDT profile without --after')
+    manual_maps = (ROOT/'lab3/maps/track1-v4.5', ROOT/'lab3/maps/track1-v4.6')
+    if args.mode == 'turn_dr' and (args.car != 'car_c' or args.map not in manual_maps or args.candidate):
+        parser.error('manual turn_dr requires Car C, v4.5 or v4.6 and the standard NDT profile without --after')
     if not (math.isfinite(args.after) and args.after > 0):
         parser.error('--after must be finite and positive')
     if args.pcd:
