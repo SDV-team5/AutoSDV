@@ -49,7 +49,7 @@ def test_refuse_unexpected_calibration(tmp_path, before, after):
 
 
 @pytest.mark.parametrize('mode,ratio', [('baseline', 150), ('adaptive', 150), ('turn_dr', 150),
-                                        ('turn_drl', 150), ('baseline', 175)])
+                                        ('turn_drl', 150), ('baseline', 175), ('turn_dr', 175)])
 def test_trial_launch(tmp_path, monkeypatch, mode, ratio):
     source = install(tmp_path)
     monkeypatch.setenv('AMENT_PREFIX_PATH', str(tmp_path/'install'))

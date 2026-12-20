@@ -11,15 +11,17 @@ CLOUD = '/localization/util/downsample/pointcloud'
 STATUS = '/track1/localization/status'
 
 
-def wired(node):
+def wired(node, *, manual=False):
     def subscribers(topic, namespace, name):
         return sum(e.node_namespace == namespace and name in e.node_name
                    for e in node.get_subscriptions_info_by_topic(topic))
 
     ekf = '/localization/pose_twist_fusion_filter'
     gyro = '/localization/twist_estimator'
-    return (all(node.count_publishers(t) == 1 for t in
-                (RAW, SENSOR, POSE, IMU, CLOUD, '/api/operation_mode/state'))
+    required = (RAW, SENSOR, POSE, IMU, CLOUD)
+    if not manual:
+        required += ('/api/operation_mode/state',)
+    return (all(node.count_publishers(t) == 1 for t in required)
             and subscribers(POSE, ekf, 'ekf') == 1 and not subscribers(RAW, ekf, 'ekf')
             and subscribers(IMU, gyro, 'gyro') == 1 and not subscribers(SENSOR, gyro, 'gyro'))
 
@@ -39,7 +41,7 @@ def planar_pose(cls, header, measurement, z):
 
 
 class Bridge:
-    def __init__(self, node, course, folder, mode):
+    def __init__(self, node, course, folder, mode, *, manual=False):
         from autoware_adapi_v1_msgs.msg import LocalizationInitializationState as Init
         from geometry_msgs.msg import PoseWithCovarianceStamped
         from sensor_msgs.msg import Imu, PointCloud2
@@ -47,6 +49,7 @@ class Bridge:
         from rclpy.qos import DurabilityPolicy, QoSProfile, qos_profile_sensor_data
 
         self.node, self.course, self.mode = node, course, mode
+        self.manual = manual
         self.walls = Walls.load(folder, course)
         self.graph = False
         self.stopped = False
@@ -77,6 +80,7 @@ class Bridge:
         self.epoch = self.now()
         self.selector = Selector(self.course, self.mode)
         self.bias = Bias()
+        self.manual_moved = False
         self.bias.set_stop(self.stopped)
         self.last_report = -math.inf
         self.scans = deque(maxlen=8)
@@ -90,7 +94,7 @@ class Bridge:
 
     def check_graph(self):
         previous = self.graph
-        self.graph = wired(self.node)
+        self.graph = wired(self.node, manual=self.manual)
         if previous and self.ready and self.last_msg and not self.graph:
             self.selector.fault = 'localization wiring changed'
 
@@ -111,6 +115,11 @@ class Bridge:
             return
         if key == 'wheel':
             self.bias.wheel(t, msg.longitudinal_velocity)
+            if self.manual and abs(msg.longitudinal_velocity) >= .03:
+                self.manual_moved = True
+                if not self.bias.calibrated:
+                    self.selector.fault = 'motion before stationary calibration'
+                self.set_stop(False)
         elif key == 'odom' and msg.header.frame_id == 'map':
             try:
                 self.selector.add(t, attitude(msg.pose.pose))
@@ -163,6 +172,9 @@ class Bridge:
             if result:
                 source, data = result
                 self.bias.observation(t, source, data)
+                if self.bias.fault and not self.stopped:
+                    self.selector.fault = self.bias.fault
+                    return
                 if source == 'wall':
                     z = self.course.pose(self.selector.progress)[2]
                     msg = planar_pose(self.pose_type, header, data, z)
@@ -181,6 +193,8 @@ class Bridge:
                 reason = 'stale IMU or wheel'
             elif self.last_msg is None or not -.05 <= now-s.last <= .5:
                 reason = 'waiting for verified observation'
+            elif self.mode == 'turn_dr' and s.phase == 'CHECK':
+                reason = 'waiting for consistent NDT observations'
             if reason and b.calibrated:
                 if s.start is not None:
                     s.fault = reason
@@ -196,7 +210,10 @@ class Bridge:
                 return 'n/a' if value is None else f'{value/DEG:+.3f}'
 
             residual = None if b.estimate is None else b.estimate-b.value
-            text = (f'{summary} | input={dps(b.raw)} estimate={dps(b.estimate)} '
+            progress = 'n/a' if s.progress is None else f'{s.progress:.2f}'
+            text = (f'{summary} | s={progress} entry={s.entry:.2f} exit={s.exit:.2f} '
+                    f'rejoin={min(s.good, 4) if s.recovery is not None else 0}/4 | '
+                    f'input={dps(b.raw)} estimate={dps(b.estimate)} '
                     f'bias={dps(b.value)} residual={dps(residual)} output={dps(b.output)} deg/s')
             self.status.publish(self.text(data=text))
             if summary != self.last_status:

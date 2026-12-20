@@ -21,6 +21,7 @@ DEBUG = 'autoware_internal_debug_msgs/'
 # Key, topic, interface. Nothing here publishes commands or calls vehicle services.
 TOPICS = [
     ('ndt_test', STATUS, 'std_msgs/String'),
+    ('turn_status', '/track1/localization/status', 'std_msgs/String'),
     ('gyro_odom', TWIST, 'geometry_msgs/TwistWithCovarianceStamped'),
     ('zed_imu', '/sensing/camera/zedxm/imu/data', 'sensor_msgs/Imu'),
     ('corrected_imu', '/sensing/imu/imu_data', 'sensor_msgs/Imu'),
@@ -325,6 +326,9 @@ class Monitor:
         row['gyro_odom_dps'] = math.degrees(twist.twist.twist.angular.z) if twist else None
         test = self.get('ndt_test')
         row['ndt_test'] = test.data if test else None
+        turn = self.get('turn_status', 1.2)
+        row['turn_status'] = turn.data if turn else (
+            'STALE localization status' if 'turn_status' in self.last else None)
         row['scan_points'] = self.get('cloud', .5)
         row['localization'] = self.loc.status(now)
         for name, key in [('ndt_iterations', 'iterations'), ('nvtl', 'score'), ('rss_m', 'rss')]:
@@ -404,7 +408,7 @@ def display(row):
         f"  ZED S/N={identity}  gyro Z deg/s (3s mean)  camera={field('zed_imu_mean_z_dps', 3)} "
         f"corrected={field('corrected_imu_mean_z_dps', 3)}  corrected accel xyz={gravity} m/s²",
         f"  Gyro odom={field('gyro_odom_dps')} deg/s  NDT minus EKF={field('ndt_minus_ekf_deg', 1)} deg  "
-        f"{row.get('ndt_test') or ''}",
+        f"{row.get('turn_status') or row.get('ndt_test') or ''}",
         f"  NDT {field('ndt_hz')} Hz age={field('ndt_age_s')}s NVTL={field('nvtl')}  {field('localization')}",
         f"  Speed {field('speed_phase')} | request {field('request_limit_mps')} default {field('default_limit_mps')} "
         f"selected {field('selected_limit_mps')} smoother {field('current_limit_mps')} m/s "

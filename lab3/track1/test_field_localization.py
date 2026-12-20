@@ -208,7 +208,7 @@ def sample(s, t, station, tilt=0., wall=True, missing=False):
                     lambda seed: (x+.01, y, yaw) if wall else None)
 
 
-@pytest.mark.parametrize('version', ['v3.1', 'v3.2', 'v3.3', 'v3.4', 'v4.1', 'v4.2', 'v4.3'])
+@pytest.mark.parametrize('version', ['v3.1', 'v3.2', 'v3.3', 'v3.4', 'v4.1', 'v4.2', 'v4.3', 'v4.5'])
 @pytest.mark.parametrize('mode', ['adaptive', 'turn_dr'])
 def test_synthetic_traversal_at_trial_speed(version, mode):
     s = Selector(Course(map_directory(version)), mode)
@@ -318,7 +318,7 @@ def test_adaptive_preempts_horizontal_drift_before_tilt():
     assert s.phase == 'DEGRADED'
 
 
-@pytest.mark.parametrize('version', ['v3.4', 'v4.3'])
+@pytest.mark.parametrize('version', ['v3.4', 'v4.3', 'v4.5'])
 @pytest.mark.parametrize('mode', ['turn_dr', 'adaptive'])
 def test_biased_turn_with_synthetic_ranges_from_map(version, mode):
     # Simulate noisy bearings to nearby map walls. No vehicle dynamics or real EKF.
@@ -421,3 +421,98 @@ def test_bridge_reports_estimate_residual_and_waits_for_stop():
     assert not b.bias.calibrated
     feed(b.bias, 7.5, 15., 5.)
     assert not b.bias.calibrated
+
+
+def test_v45_hold_precedes_sparse_scan_and_is_directional():
+    course = Course(map_directory('v4.5'))
+    s = Selector(course, 'turn_dr')
+    assert course.pose(s.entry)[1] == pytest.approx(-6.58, abs=.02)
+    assert Selector(course, 'adaptive').entry == pytest.approx(s.entry+1.4)
+    a, _ = course.project(-22., -4.65, -92*DEG)
+    assert a < s.entry
+    for i, station in enumerate(np.arange(a, s.entry+.22, .035)):
+        t = .1*i
+        out = sample(s, t, station)
+        if station >= s.entry:
+            assert s.phase == 'TURN_DR' and out[0] == 'wall'
+    assert s.start is not None
+    # Even perfect NDT must stay out of the EKF during a wall dropout.
+    assert sample(s, t+.1, station+.035, wall=False) is None
+    assert sample(s, t+.2, station+.070, wall=True)[0] == 'wall'
+
+
+def test_v45_recorded_approach_offset_still_latches_stop():
+    s = Selector(Course(map_directory('v4.5')), 'turn_dr')
+    # Hand-driven approach near 85 s, displaced from the v4.5 centreline.
+    ref = (-21.67, -4.97, -90*DEG, 0., 0., 0.)
+    s.add(.09, ref)
+    s.add(.11, ref)
+    assert s.choose(.1, ref, lambda p: p) is None
+    assert 'off course' in s.fault
+    assert sample(s, .2, s.entry-.5) is None
+
+
+def test_rejoin_checks_innovation_and_latches_relapse():
+    s = enter()
+    s.progress = s.exit-.01
+
+    def recovered(i, error=0., dt=0.):
+        t = .4+.1*i+dt
+        x, y, z, yaw = s.course.pose(s.exit+.035*i+.01)
+        ref = (x, y, yaw, z, 0., 0.)
+        s.add(t-.01, ref)
+        s.add(t+.01, ref)
+        return s.choose(t, (x+error, *ref[1:]), lambda _: ref[:3])
+
+    for i, error in enumerate([.08, -.08, .08, -.08, .08, -.08]):
+        assert recovered(i, error)[0] == 'wall'
+    assert not s.fault
+    for i in range(6, 9):
+        assert recovered(i)[0] == 'wall'
+    assert recovered(9)[0] == 'ndt'
+    assert s.phase == 'FUSED'
+    assert recovered(10, .14) is None and 'unstable' in s.fault
+    assert recovered(11) is None
+
+
+def test_turn_dr_missing_post_exit_fix_stays_on_walls_until_timeout():
+    s = enter()
+    s.progress = s.exit-.01
+    for i in range(20):
+        result = sample(s, .4+i*.1, s.exit+.01, missing=(i%3 == 2))
+        assert result[0] == 'wall'
+    assert sample(s, 2.51, s.exit+.01) is None
+    assert 'did not recover' in s.fault
+
+
+def test_manual_bridge_motion_before_calibration_latches_fault():
+    b = Bridge.__new__(Bridge)
+    b.now = lambda: 1.
+    b.mode, b.course = 'turn_dr', Course(map_directory('v4.5'))
+    b.stopped, b.manual, b.ready = True, True, None
+    b.reset(True)
+    msg = Msg(header=Msg(stamp=Msg(sec=1, nanosec=0)), longitudinal_velocity=.2)
+    b.observe('wheel', msg)
+    assert b.manual_moved and not b.stopped
+    assert 'motion before' in b.selector.fault
+    b.reset(False)
+    assert not b.selector.fault and not b.manual_moved
+
+
+def test_v45_full_turn_including_bad_ndt_and_first_second_after_exit():
+    course = Course(map_directory('v4.5'))
+    s = Selector(course, 'turn_dr')
+    t = 0.
+    for station in np.arange(s.entry-.5, s.exit+.7, .035):
+        x, y, z, heading = course.pose(station)
+        ref = (x, y, heading, z, 0., 0.)
+        s.add(t-.01, ref)
+        s.add(t+.01, ref)
+        inside = s.entry <= station < s.exit
+        fix = (x+.56, y, heading+.4, z, 0., 0.) if inside else ref
+        out = s.choose(t, fix, lambda p: (x+.01, y, heading))
+        if inside:
+            assert out[0] == 'wall' and s.phase == 'TURN_DR'
+        assert not s.fault
+        t += .1
+    assert s.phase == 'FUSED' and s.rejoined is not None and t-s.rejoined > 1.

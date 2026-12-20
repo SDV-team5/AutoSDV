@@ -65,6 +65,49 @@ def test_no_wrong_or_duplicate_pid(proc):
         report(None, root)
 
 
+@pytest.mark.parametrize('arg', [b'-p\0use_sim_time:=False', b'--param\0use_sim_time:=false',
+                                 b'--param=use_sim_time:=false'])
+def test_manual_wall_clock_still_requires_distance_file(proc, arg):
+    root, files = proc
+    cmd = root / '5676/cmdline'
+    cmd.write_bytes(cmd.read_bytes().replace(b'--ros-args\0', b'--ros-args\0'+arg+b'\0'))
+    assert 'LAUNCH INPUT 2.5 m' in report(None, root)
+    (files / 'ordered-1-file.yaml').write_text('/**:\n  ros__parameters: {}')
+    with pytest.raises(ValueError, match='No sensor_points'):
+        report(None, root)
+
+
+def test_manual_jetson_car_c_launch(proc, tmp_path):
+    root, files = proc
+    cmd = root / '5676/cmdline'
+    geometry = ('wheel_radius:=0.052 wheel_width:=0.049 wheel_base:=0.319 wheel_tread:=0.263 '
+                'front_overhang:=0.043 rear_overhang:=0.059 left_overhang:=0.035 right_overhang:=0.035 '
+                'vehicle_height:=0.262 max_steer_angle:=0.349').split()
+    args = cmd.read_bytes().decode().split('--params-file')[0].rstrip('\0').split('\0')
+    for entry in (['use_sim_time:=False'] + geometry + ['use_sim_time:=False']) * 2:
+        args.extend(['-p', entry])
+    extra = tmp_path/'launch_params_gg0bf8fl'
+    extra.write_text('/**:\n  ros__parameters:\n    divergence.nvtl_median_gate: 0.0')
+    args.extend(['--params-file', str(PROFILE), '--params-file', str(extra)])
+    cmd.write_bytes(('\0'.join(args)+'\0').encode())
+    assert 'LAUNCH INPUT 2.5 m' in report(None, root)
+    extra.write_text('/**:\n  ros__parameters:\n    sensor_points.required_distance: 3.0')
+    with pytest.raises(ValueError, match='expected 2.5'):
+        report(None, root)
+
+
+@pytest.mark.parametrize('arg', [b'-p', b'-p\0use_sim_time:=True', b'--param=other:=false',
+                                 b'-p\0wheel_base:=0.320', b'-p\0max_steer_angle:=0.4',
+                                 b'--param\0ndt_scan_matcher:sensor_points.required_distance:=3.0',
+                                 b'--param=sensor_points.required_distance:=2.5'])
+def test_wall_clock_cannot_mask_extra_parameters(proc, arg):
+    root, _ = proc
+    with (root / '5676/cmdline').open('ab') as f:
+        f.write(b'-p\0use_sim_time:=false\0'+arg+b'\0')
+    with pytest.raises(ValueError, match='overrides'):
+        report(None, root)
+
+
 def test_observer_inherits_only_discovery(proc):
     from ndt_readback import observer_settings
     root, _ = proc

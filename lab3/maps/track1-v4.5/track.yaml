@@ -8,6 +8,9 @@ forward_path_length_m: 7.0
 center_line_resolution_m: 0.1
 optimizer_point_interval_m: 0.2
 track1_cornering: true
+# Along the inbound centreline, before lanelet 2521. Only for turn_dr.
+# Switch near y=-6.57 m, ahead of sparse scans in the 16:12 manual run.
+turn_dr_entry_lead_m: 2.8
 dense_velocity_smoother_preview: true
 sim_ki_speed: 20.0
 source_marks: ../track1-marked-draft/MTK-challenge-markup.png

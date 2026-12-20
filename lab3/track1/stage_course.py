@@ -41,6 +41,9 @@ class Course:
         self.heading = np.arctan2(self.delta[:, 1], self.delta[:, 0])
         seams = np.cumsum([0] + [len(p)-1 for p in lines])
         self.seam = {k: self.s[i] for k, i in zip(self.ids, seams[:-1], strict=True)}
+        self.turn_dr_entry_lead_m = float(track.get('turn_dr_entry_lead_m', 1.4))
+        if not 0. < self.turn_dr_entry_lead_m <= 4.:
+            raise ValueError('invalid turn_dr entry distance')
         self.limits = np.array([float(l.tags['speed_limit'])/3.6 for l in lanes])
         self.starts = self.s[seams[:-1]]
         self.start = self.project(**track['start_pose'])[0]

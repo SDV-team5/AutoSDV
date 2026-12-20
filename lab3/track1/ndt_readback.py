@@ -12,6 +12,14 @@ NODE = '/localization/pose_estimator/ndt_scan_matcher'
 TOPIC = '/localization/pose_estimator/pose_with_covariance'
 KEY = 'sensor_points.required_distance'
 EXPECTED = 2.5
+# In manual mode ros2 launch repeats these Car C settings when it includes
+# another launch description. play_launch normally writes them into YAML.
+FIELD_ARGS = frozenset((
+    'use_sim_time:=false', 'use_sim_time:=False',
+    'wheel_radius:=0.052', 'wheel_width:=0.049', 'wheel_base:=0.319', 'wheel_tread:=0.263',
+    'front_overhang:=0.043', 'rear_overhang:=0.059', 'left_overhang:=0.035',
+    'right_overhang:=0.035', 'vehicle_height:=0.262', 'max_steer_angle:=0.349',
+))
 DISCOVERY = ('RMW_IMPLEMENTATION', 'ROS_DOMAIN_ID', 'ROS_LOCALHOST_ONLY',
              'CYCLONEDDS_URI', 'FASTRTPS_DEFAULT_PROFILES_FILE',
              'FASTDDS_DEFAULT_PROFILES_FILE', 'ROS_DISCOVERY_SERVER',
@@ -70,10 +78,17 @@ def publisher_id(pubs):
 
 def launch_input(proc):
     pid, args = matcher(proc)
-    if any(arg in ('-p', '--param') or arg.startswith('--param=') for arg in args):
-        raise ValueError('Extra command-line parameter overrides. Check the CUDA NDT command.')
     values = []
     for i, arg in enumerate(args):
+        if arg in ('-p', '--param') or arg.startswith('--param='):
+            if arg.startswith('--param='):
+                assignment = arg.partition('=')[2]
+            else:
+                assignment = args[i+1] if i+1 < len(args) else ''
+            if assignment not in FIELD_ARGS:
+                key = assignment.partition(':=')[0] or '<missing>'
+                raise ValueError(f'Unexpected CUDA NDT parameter overrides ({key}). Check PID {pid.name}.')
+            continue
         if arg != '--params-file':
             continue
         if i + 1 == len(args):

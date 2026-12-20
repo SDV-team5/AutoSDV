@@ -1,4 +1,16 @@
-from field_probe import power_files, power_window, read_values, summarize, udp_errors
+from types import SimpleNamespace
+
+from field_probe import map_summary, power_files, power_window, read_values, summarize, udp_errors
+
+
+def test_static_map_requires_data_and_map_frame():
+    cloud = SimpleNamespace(width=195504, height=1, data=b'pcd', header=SimpleNamespace(frame_id='map'))
+    assert map_summary(cloud) == '195504 points in map frame'
+    cloud.header.frame_id = 'base_link'
+    assert 'Check map' in map_summary(cloud)
+    cloud.header.frame_id = 'map'
+    cloud.data = b''
+    assert 'Check map' in map_summary(cloud)
 
 
 def test_receive_gap_includes_window_edges():

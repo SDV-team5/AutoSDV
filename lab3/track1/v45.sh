@@ -12,22 +12,27 @@ export PYTHONPATH="$repo/lab3/track1:$repo/src/lab/autosdv_lab3:$repo/src/lab/au
 export DISPLAY="${V45_DISPLAY:-:1}"
 export ZED_SERIAL=50838800
 args=(--car car_c --map v4.5 --pose-source cuda_ndt --zed-serial 50838800)
+action=${1:-}
+mode=baseline
+case "$action" in
+    manual-dr|drive-dr|dry-run-dr) mode=turn_dr; action=${action%-dr} ;;
+esac
 ratio=150
-if [[ ${1:-} == drive || ${1:-} == dry-run ]]; then
+if [[ $action == drive || $action == dry-run ]]; then
     ratio=${2-150}
     case "$ratio" in 150|160|165|175) ;; *) echo 'Use 150, 160, 165 or 175.'; exit 2 ;; esac
     if (( $# > 2 )); then echo 'Unexpected arguments.'; exit 2; fi
 fi
-drive=(--follow-line --no-staged --steer-ratio "$ratio" --localization-mode baseline)
-case "${1:-}" in
+drive=(--follow-line --no-staged --steer-ratio "$ratio" --localization-mode "$mode")
+case "$action" in
  manual|drive)
     if command -v xdpyinfo >/dev/null; then xdpyinfo >/dev/null || exit 1; fi
     if pgrep -u "$(id -u)" -f '(/rviz_speed[.]py|/ndt_window[.]py|/ndt_test[.]py|[p]lay_launch .*autosdv[.]launch[.]yaml|/actuator_node([[:space:]]|$))' >/dev/null; then
       echo "Another stack may be running. Stop it first."; exit 1
     fi
-    if [[ "$1" == manual ]]; then
-      echo "Manual localization only. No actuator."
-      exec lab3/track1.sh ndt-test --mode baseline "${args[@]}"
+    if [[ "$action" == manual ]]; then
+      echo "Manual localization only. No actuator. Mode $mode"
+      exec lab3/track1.sh ndt-test --mode "$mode" "${args[@]}"
     fi
     echo "Car C real actuator. Keep STOP, physical override ready. No automatic engagement."
     ./launch.sh "${args[@]}" "${drive[@]}" --dry-run
@@ -57,5 +62,5 @@ case "${1:-}" in
     lab3/track1.sh imu-check --zed-serial 50838800 "${flags[@]}"
     mkdir -p "$repo/lab3/bags"
     exec lab3/track1.sh live-log --car car_c --zed-serial 50838800 --hz 5 --out "$repo/lab3/bags/live_$(date +%Y%m%d_%H%M%S)_v45" ;;
- *) echo 'Usage: lab3/track1/v45.sh manual | dry-run [ratio] | drive [ratio] | record | monitor [drive] | probe'; exit 2 ;;
+ *) echo 'Usage: lab3/track1/v45.sh manual[-dr] | dry-run[-dr] [ratio] | drive[-dr] [ratio] | record | monitor [drive] | probe'; exit 2 ;;
 esac

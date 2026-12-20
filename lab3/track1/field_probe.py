@@ -69,9 +69,17 @@ def summarize(rows, start, end):
     return f'{len(rows)/(end-start):5.2f} Hz  max receive gap {gap:.3f}s  max stamp age {age}'
 
 
+def map_summary(msg):
+    points = msg.width * msg.height
+    if not points or not msg.data or msg.header.frame_id != 'map':
+        return f'Check map data or frame: {points} points, frame={msg.header.frame_id!r}'
+    return f'{points} points in map frame'
+
+
 def main():
     import rclpy
-    from rclpy.qos import qos_profile_sensor_data
+    from rclpy.qos import DurabilityPolicy, QoSProfile, qos_profile_sensor_data
+    from autoware_adapi_v1_msgs.msg import LocalizationInitializationState as Init
     from sensor_msgs.msg import PointCloud2, Imu
     from nav_msgs.msg import Odometry
     from geometry_msgs.msg import PoseWithCovarianceStamped
@@ -94,6 +102,17 @@ def main():
             rclpy.spin_once(node, timeout_sec=.1)
 
     try:
+        # These are latched snapshots. A static map need not arrive at LiDAR rate.
+        latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
+        state = {'map': 'no map received', 'init': 'no initialization state received'}
+        def update_init(msg):
+            state['init'] = 'INITIALIZED' if msg.state == Init.INITIALIZED else f'not initialized ({msg.state})'
+
+        def update_map(msg):
+            state['map'] = map_summary(msg)
+
+        node.create_subscription(PointCloud2, '/map/pointcloud_map', update_map, latched)
+        node.create_subscription(Init, '/api/localization/initialization_state', update_init, latched)
         types = {'ndt': PoseWithCovarianceStamped, 'ekf': Odometry, 'imu': Imu}
         for key, topic in CHANNELS.items():
             node.create_subscription(types.get(key, PointCloud2), topic, callback(key),
@@ -117,6 +136,7 @@ def main():
                 spin(.2)
             end = time.monotonic()
             print('Window', i+1, 'system UDP RcvbufErrors delta', udp_errors()-before)
+            print('Static map |', state['map'], '| Localization |', state['init'])
             power_window(events, rails, first, history)
             for key, seq in rows.items():
                 print(f'{key:10s}', summarize(seq, start, end))

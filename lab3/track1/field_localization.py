@@ -35,7 +35,8 @@ class Selector:
         if mode not in ('adaptive', 'turn_dr'):
             raise ValueError('invalid localization mode')
         self.course, self.mode = course, mode
-        self.entry = min(course.seam[2521], course.seam[2489]) - 1.4
+        lead = course.turn_dr_entry_lead_m if mode == 'turn_dr' else 1.4
+        self.entry = min(course.seam[2521], course.seam[2489]) - lead
         self.exit = course.seam[2512] + 1.35
         self.history = deque(maxlen=100)
         self.phase = 'CHECK'
@@ -43,11 +44,29 @@ class Selector:
         self.progress = self.start = self.recovery = None
         self.last = self.good_time = self.processed = -math.inf
         self.good = 0
+        self.exit_residual = None
+        self.rejoined = None
+
+    def exit_consistent(self, stamp, fix, ref, s):
+        """Check signed innovations against the still-independent EKF prediction."""
+        dx, dy = fix[0]-ref[0], fix[1]-ref[1]
+        da = wrap(fix[2]-ref[2])
+        if (math.hypot(dx, dy) > .10 or abs(da) > 3*DEG
+                or max(abs(fix[4]), abs(fix[5])) > 6*DEG
+                or abs(wrap(fix[2]-self.course.pose(s)[3])) > 12*DEG):
+            return False
+        if self.good and self.exit_residual is not None:
+            x, y, yaw = self.exit_residual
+            if not (.05 <= stamp-self.good_time <= .16
+                    and math.hypot(dx-x, dy-y) <= .06 and abs(wrap(da-yaw)) <= 2*DEG):
+                return False
+        self.exit_residual = dx, dy, da
+        return True
 
     def add(self, t, pose):
         if self.history and t <= self.history[-1][0]:
             return
-        if max(abs(pose[4]), abs(pose[5])) > 12*DEG:
+        if not all(map(math.isfinite, pose)) or max(abs(pose[4]), abs(pose[5])) > 12*DEG:
             self.fault = 'EKF tilt'
         self.history.append((t, pose))
 
@@ -87,11 +106,22 @@ class Selector:
         # Check NDT against the walls while it is still available. An
         # accumulating horizontal error can precede a large roll excursion.
         measured = match(ref[:3]) if inside or self.start is not None else None
+        if measured is not None and not all(map(math.isfinite, measured)):
+            self.fault = 'invalid wall observation'
+            return
         if measured is not None and valid:
             position = math.dist(measured[:2], fix[:2])
             angle = abs(wrap(measured[2]-fix[2]))
             recovering = self.start is not None
             valid = position <= (.09 if recovering else .13) and angle <= (3 if recovering else 5)*DEG
+        if self.mode == 'turn_dr' and past_turn and self.start is not None:
+            valid = valid and self.exit_consistent(stamp, fix, ref, s)
+        if self.rejoined is not None and stamp-self.rejoined <= 1.:
+            # A lone cluster of plausible fixes must not cause a stop/restart
+            # cycle when the original matcher immediately diverges again.
+            if not past_turn or not valid or not self.exit_consistent(stamp, fix, ref, s):
+                self.fault = 'unstable NDT after rejoin'
+                return
         self.good = (self.good+1 if stamp-self.good_time <= .25 else 1) if valid else 0
         if valid:
             self.good_time = stamp
@@ -127,6 +157,8 @@ class Selector:
             if hold or self.good < 4:
                 self.last = stamp
                 return 'wall', measured
+            if self.mode == 'turn_dr':
+                self.rejoined = stamp
             self.start = self.recovery = None
         elif not valid or (self.phase != 'FUSED' and self.good < 3):
             self.phase = 'CHECK'
