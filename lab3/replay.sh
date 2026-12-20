@@ -29,22 +29,7 @@ if [[ ${1:-} == --track1 ]]; then
            "rc_path_config_dir:=$params" "rc_corner_config_dir:=$params" centerline_goals:=true)
     if [[ ${1:-} == --candidate ]]; then
         shift
-        python3 - "$ndt" "$grid" "$params" <<'PY'
-from pathlib import Path
-import sys
-import yaml
-
-ndt, grid, out = map(Path, sys.argv[1:])
-for path in (ndt, grid):
-    data = yaml.safe_load(path.read_text())
-    params = data['/**']['ros__parameters']
-    if path == ndt:
-        params['ndt']['resolution'] = 1.45
-    else:
-        for axis in 'xyz':
-            params['voxel_size_' + axis] = 0.16
-    (out / path.name).write_text(yaml.safe_dump(data))
-PY
+        python3 lab3/track1/ndt_candidate.py "$ndt" "$grid" "$params"
         ndt=$params/${ndt##*/}
         grid=$params/${grid##*/}
     fi
@@ -54,7 +39,7 @@ PY
     fi
 fi
 if (( $# )); then
-    echo "Usage: $0 [--track1 [--map draft|v2.1|v2.1-trial|v2.2|v3.0|v3.1|v3.2|v3.3|v3.4|v4.1|v4.2|v4.3|DIR] [--candidate] [--cuda]]" >&2
+    echo "Usage: $0 [--track1 [--map draft|v2.1|v2.1-trial|v2.2|v3.0|v3.1|v3.2|v3.3|v3.4|v4.1|v4.2|v4.3|v4.4|v4.5|DIR] [--candidate] [--cuda]]" >&2
     exit 2
 fi
 python3 lab3/track1/zed_serial.py --car car_c --replay \

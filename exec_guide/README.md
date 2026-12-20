@@ -1,6 +1,6 @@
 # Track 1 execution guide · Saturday, 19 December 2026
 
-Plain `./launch.sh` starts **Car C on v3.3** with continuous CUDA NDT.
+Plain `./launch.sh` starts **Car C on v4.1** with continuous CUDA NDT.
 Use [regular RViz mode](#regular-rviz-run-without-enter) for manual pose
 and goal selection. For the open door select v4.1 or v4.2. Test localization
 under RC control on the selected map before driving in Auto. If stationary
@@ -24,6 +24,32 @@ when achieved. See [the v2 checks](#5-final-challenge-v2).
 | A new manual test withholds NDT only at the first turn. | `lab3/track1.sh ndt-test --mode entry --map v3.1`. Always spell out the mode. Omitting it requests timed NDT shutdown. |
 | One route can cover multiple stages with Enter at each stop. | Pair `./launch.sh --staged` with one `lab3/track1.sh stages` terminal. Regular mode uses the Stage 4 profile on a qualifying RViz route. |
 | Recorders include diagnostics. The Track 1 recorder includes stage permissions and speed limits too. | Use `lab3/record_track1.sh` for these tests. Use `benchmark` for a recorded Stage 4 attempt. |
+
+## Car C 定位驗證與迴轉
+
+v4.1 與 v4.2 共用開門時的配準點雲，v3.2 使用另一個座標系。確認門的狀態，使用該版本目錄內的 PCD、OSM 和起點。[地圖說明](../lab3/track1/OPEN_DOOR.md)
+
+1. 用手動遙控，一次只跑一組定位測試。先在終端 A 執行 `lab3/track1.sh ndt-test --map v4.1 --mode baseline`。終端 B 執行 `lab3/record_track1.sh`，在 RViz 設定初始位姿前開始錄製。
+2. 讓後軸中心對準第一關起點。v4.1／v4.2 是 (2.330, −0.249)、178.30°，v3.2 是 (2.021, −0.317)、177.25°。用 2D Pose Estimate 設定，確認掃描與兩側牆、柱角重合。終端 C 執行 `lab3/track1.sh imu-check --start-map v4.1`。它檢查 ZED、輪速、陀螺儀以及最近 3 秒的 NDT 和 EKF。起點容許差 15 cm／5°，靜止漂移容許 8 cm／3°，是待實測初值。只在指定起點做這項比較。若從電梯前開始，使用 `lab3/track1.sh imu-check` 並依現場標記確認位置。
+3. 執行 `lab3/track1.sh live-log --hz 10`，慢速前進，記下 2476 前、中、後的實際車身方向和時間。若定位跳動或狀態顯示 STOP，手動停車。先結束錄製，再結束定位程式。
+4. 改用 `lab3/track1.sh ndt-test --map v4.1 --mode guarded` 重測。每筆 NDT 與相同掃描時間的 EKF 比較，超過 15 cm 或 6° 暫停傳入測試 EKF，連續三筆合格後恢復。等待 FUSED 再前進。超過 1.5 秒無可信修正會顯示 STOP，需重新初始化。此模式只做手動試驗，沒有自動煞車。一般 `./launch.sh` 持續融合 NDT。
+5. 另一次用 `lab3/track1.sh ndt-test --map v4.1 --mode baseline --candidate` 單獨測試 1.45 m NDT／0.16 m 輸入體素。預設為 2.0／0.25 m。比較原始位姿更新率、迭代次數、輸入點數、時間對齊後的偏差及運算延遲。可加 `--replay --cuda` 配合同一包感測器資料重播。驗證前先確認電腦具備 CUDA matcher。
+
+### 模擬結果與限制
+
+執行 `lab3/track1.sh turn-bench --map v4.1 --out tmp/track1/v4.1.csv`，另以 v3.2、v4.2 重跑。每種方式各有五組感測誤差和三組轉向延遲。沿 2476 的 0.28 m 路段向模擬定位加入 0.60 m 的 Y 偏差。車體用單車模型，定位用 10 Hz 合成量測、100 ms 延遲和固定增益修正。輪速推算和 IMU 積分只在中間四條迴轉車道停用修正，假設切換位置已知。IMU 模型假設初速度及重力補償正確。
+
+| 通過定位和路徑檢查 | v3.2 | v4.1 | v4.2 |
+|---|---:|---:|---:|
+| 正常合成定位 | 15/15 | 10/15 | 15/15 |
+| 注入偏差並全數融合 | 0/15 | 0/15 | 0/15 |
+| 注入偏差並使用 guarded | 15/15 | 10/15 | 15/15 |
+| 輪速加陀螺儀 | 9/15 | 6/15 | 9/15 |
+| 純 IMU | 3/15 | 3/15 | 3/15 |
+
+通過需完成路徑、車身在路內、與觀測牆面有間距、符合迴轉框與進出方向、定位誤差峰值不超過 15 cm。全數融合的 45 組都開出彎道，定位偏差超過 15 cm。guarded 的 45 組都完成路徑，v4.1 有五組出口角度未達判定值。純 IMU 僅零偏差組通過。這些結果用於比較故障反應，實際錯配機率及自動模式可用性需以實車紀錄確認。
+
+第四關從允許加速到 2417 有 12.85 m。限速請求上升率為每秒 1.60 m/s，最多領先輪速 0.60 m/s，仍使用原來的制動距離與 0.84 m 加 350 ms 預留量。v4.1 的 stage-bench 使用本機舊版車輛介面 4cf4019，指定的 2a33885 在此環境缺少。八種車模各加 0／150／350 ms 延遲，24 組都通過模擬評分，輪速峰值 2.889–2.928 m/s。此模型使用模擬器終點停車規則，完整 Autoware 及實車仍需驗證。
 
 ## 1. Prepare the car
 
@@ -88,16 +114,15 @@ The staged sender also includes the ceiling, course speed and average target.
 
 ### Regular RViz run without Enter
 
-Plain `./launch.sh` uses **v3.3, Car C, CUDA NDT and the authored line**.
+Plain `./launch.sh` uses **v4.1, Car C, CUDA NDT and the authored line**.
 Use v4.1 for the clockwise open-door test or v4.2 for counterclockwise.
 Set `map` in `launch.yaml` before starting or pass the same `--map` to launch,
 check-planning and benchmark. See [v4 registration and poses](../lab3/track1/OPEN_DOOR.md).
 Both v4 maps use a registered subset of the new scan. Keep the door open
 and check localization under manual RC first. Use only the selected map's poses.
 
-Run from a fresh sourced shell per terminal. These commands assume v3.3
-in the YAML. For an open-door test set `map: v4.1` or `map: v4.2` and use
-that version for the bag name and benchmark in B.
+Run from a fresh sourced shell per terminal. These commands assume v4.1
+in the YAML. Match the map selection in the launcher, recorder and benchmark.
 
 ```bash
 # A. Leave Auto off at startup.
@@ -112,7 +137,7 @@ Keep A running. Do not run the separate stages terminal in RViz mode.
 
 ```bash
 # B. Start a separate bag for each attempt before setting the pose.
-MAP=v3.3
+MAP=v4.1
 BAG="../bags/$MAP-auto-$(date +%Y%m%d-%H%M%S)"
 lab3/record_track1.sh "$BAG"
 ```

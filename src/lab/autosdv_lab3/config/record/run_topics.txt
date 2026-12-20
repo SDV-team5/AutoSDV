@@ -10,6 +10,9 @@
 /localization/pose_estimator/transform_probability
 /localization/pose_estimator/nearest_voxel_transformation_likelihood
 /localization/pose_estimator/iteration_num
+/localization/twist_estimator/twist_with_covariance
+/lab3/ndt_health
+/diagnostics
 /api/localization/initialization_state
 /api/routing/state
 /api/operation_mode/state

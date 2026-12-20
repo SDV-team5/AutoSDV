@@ -1,0 +1,80 @@
+status: v4.5 clockwise geometry candidate, open door, registered December 19 scan, field verification pending
+frame: map
+course_yaw_rad: -0.02970876956303784
+wall_height_above_road_m:
+- 0.55
+- 1.6
+forward_path_length_m: 7.0
+center_line_resolution_m: 0.1
+optimizer_point_interval_m: 0.2
+track1_cornering: true
+dense_velocity_smoother_preview: true
+sim_ki_speed: 20.0
+source_marks: ../track1-marked-draft/MTK-challenge-markup.png
+start_pose:
+  x: 2.330350584
+  y: -0.248848233
+  yaw: 3.111883883866806
+parking_boxes_xmin_xmax_ymin_ymax:
+- - -8.267663373
+  - -7.177663373
+  - 1.380608679
+  - 1.920608679
+- - -15.595089738
+  - -14.875089738
+  - 1.573848249
+  - 2.123848249
+parking_poses:
+- x: -7.590670541
+  y: 1.621475029
+  yaw: 3.1351455378668063
+- x: -15.084104845
+  y: 1.849463677
+  yaw: 3.1222055378668063
+parking_dwell_s: 3
+turn_area_centre_xy:
+- -23.223332283
+- -8.81299481
+nominal_turn_area_width_m: 4.0
+temporary_obstacle_xy:
+- -20.856137951
+- 16.173961059
+temporary_obstacle_ground_z: -1.3795819230433135
+segment4_estimated_marks_xy:
+  start:
+  - -18.970524101
+  - 25.228517812
+  bump_centre:
+  - -11.473833647
+  - 25.005734779
+  end:
+  - 3.319635492
+  - 24.566109668
+segment4_marks_xy:
+  start:
+  - -18.950632217
+  - 25.319012882
+  bump_centre:
+  - -10.324341056
+  - 24.971574768
+  end:
+  - 7.437270504
+  - 24.573852258
+goal_pose:
+  x: 6.621743868
+  y: 24.588032215
+  yaw: -0.02370876913319378
+speed_subsegment_lengths_in_brief_m:
+- 10.0
+- 17.5
+assumptions:
+- The goal is inset from the end of 2417 for the vehicle footprint. Survey the finish mark on
+  site.
+- The mapped reference follows both marked rear-axle parking goals in the direction of travel,
+  then returns to the corridor.
+- Stage 4 follows 2385 through 2417. Verify the bump and finish marks before driving.
+- Stop signs on 2113 and 2157 request a dwell on a through route. The physical stopping positions
+  still need verification with Car C.
+- Bay 2157 and its simulated box moved 0.16 m away from the wall. Verify the physical marking
+  before use.
+stage_protocol: 1

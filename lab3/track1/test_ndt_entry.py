@@ -139,3 +139,47 @@ def test_wait_for_ekf_tick_and_forward_original_scan():
     twist = Msg(twist=Msg(twist=Msg(linear=Msg(x=-.2), angular=Msg(z=0.))))
     g.sample('twist', 10.04, 10.04, twist)
     assert g.phase == 'STOP'
+
+
+def test_guarded_manual_test_and_dense_candidate(tmp_path):
+    args = arguments(['--map', 'v4.1', '--mode', 'guarded', '--candidate'])
+    opts = stack_options(args, tmp_path)
+    assert all(opts['launch_'+key] == 'false' for key in ('control', 'vehicle_interface', 'planning'))
+    assert opts['cuda_ndt_param_file'] == opts['ndt_param_file']
+    import yaml
+    from pathlib import Path
+    def params(key):
+        path = Path(opts[key])
+        assert path.parent == tmp_path
+        return yaml.safe_load(path.read_text())['/**']['ros__parameters']
+    ndt = params('ndt_param_file')
+    assert ndt['ndt']['resolution'] == 1.45
+    assert ndt['score_estimation']['converged_param_nearest_voxel_transformation_likelihood'] == 2.
+    grid = params('ndt_voxel_grid_param_file')
+    assert all(grid['voxel_size_'+axis] == .16 for axis in 'xyz')
+    with pytest.raises(SystemExit):
+        arguments(['--map', 'v4.1', '--mode', 'guarded', '--after', '2'])
+
+
+def test_guarded_recovery_requires_three_fresh_scans_and_times_out():
+    from ndt_entry import GuardedGate
+    g = GuardedGate()
+    g.reset(True)
+    good = (0., 0., math.pi-.01)
+    def sample(i, point):
+        t = 10+i*.1
+        g.tick(t)
+        g.twist = t
+        g.odometry(t, good)
+        return g.accept(t, point)
+    assert [sample(i, good) for i in range(3)] == [False, False, True]
+    assert not sample(3, (.60, 0., math.pi))
+    assert not sample(4, good)
+    assert not sample(5, (0., 0., 0.))
+    assert [sample(i, (0., 0., -math.pi+.01)) for i in range(6, 9)] == [False, False, True]
+    for i in range(9, 26):
+        assert not sample(i, (.40, 0., math.pi))
+    assert g.phase == 'STOP'
+    assert not sample(26, good)
+    g.reset(True)
+    assert g.phase == 'CHECK' and g.last_forward is None

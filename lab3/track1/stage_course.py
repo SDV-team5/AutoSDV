@@ -177,7 +177,8 @@ class Governor:
             braking = math.sqrt(terminal**2 + 2*.76*remaining)
             # Back off slightly once close to the peak to limit overshoot.
             reserve = .025 if self.max_speed > APPROACH and self.peak > self.max_speed-.10 else 0.
-            self.ramp = min(self.ramp+1.20*dt, self.max_speed-reserve, abs(speed)+.40)
+            # Build speed earlier on the 12.85 m straight, retaining the braking envelope.
+            self.ramp = min(self.ramp + 1.60*dt, self.max_speed-reserve, abs(speed) + .60)
             target = min(self.ramp, braking)
             if remaining <= 0.:
                 self.tail_cut = min(.22, max(0., self.tail_cut + dt*.70*(abs(speed)-.53)))

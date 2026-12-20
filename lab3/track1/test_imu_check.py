@@ -64,3 +64,17 @@ def test_stationary_imu_screen():
                    dict(wheel_mps=float('nan')), dict(zed_imu_mean_z_dps=float('nan'))):
         with pytest.raises(ValueError):
             check_sample({**row, **change})
+
+
+def test_marked_start_position_angle_freshness_and_drift():
+    from imu_check import check_start
+    import math
+    ref = dict(x=2.33, y=-.25, yaw=math.pi-.03)
+    rows = [(10+i/10, (2.33, -.25, -math.pi+.01)) for i in range(31)]
+    check_start(dict(odom=rows, ndt=rows), ref, 13.)
+    for bad in (rows[:-6], rows[:10]+rows[15:], rows+[(13., rows[-1][1])],
+                [(t, (2.02, -.32, 3.09)) for t, _ in rows],
+                [(t, (2.33, -.25, 2.9)) for t, _ in rows],
+                [(t, (2.33+(t-10)*.04, -.25, 3.11)) for t, _ in rows]):
+        with pytest.raises(ValueError):
+            check_start(dict(odom=rows, ndt=bad), ref, 13.)

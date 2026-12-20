@@ -17,6 +17,34 @@ Team 5's `lab3-develop-tuning` baseline (`6241b43`) selects `car_b`. Its live
 run selects CUDA NDT; its replay selects built-in NDT. Both active backends
 receive `ndt_indoor_builtin.param.yaml`.
 
+## 室內實車 NDT 即時監看
+
+使用含有 checker 的 checkout。在實車 ROS 環境的 Bash 終端，從 AutoSDV 根目錄執行：
+
+```bash
+source scripts/env.sh
+colcon build --packages-select autosdv_lab3 --symlink-install
+source scripts/env.sh
+ros2 run autosdv_lab3 lab3_ndt_checker
+```
+
+每次上車都要啟動最後一行。保持這個終端開著，在另一個同 ROS domain 的終端依原本流程啟動實車、設定初始位置。尚未初始化會顯示 `waiting for localization initialization`。資料齊全後，正常訊息是 `NDT and independent motion consistent`。狀態改變時會印出原因，持續異常每 5 秒提醒一次。要看即時數值，可在另一個終端執行：
+
+```bash
+ros2 topic echo /lab3/ndt_health --once
+```
+
+| 狀態 | 現場怎麼讀 |
+|---|---|
+| OK | 原始 NDT 位姿、分數、迭代次數、matcher 診斷及輪速／陀螺儀都有更新，近期運動相符。仍需確認初始位置。 |
+| WARN | 例如 NVTL 剛跌破 2.0、迭代達 30 次，或輪速／陀螺儀還缺一段時間對得上的資料。 |
+| ERROR | 例如 NVTL 連續低於門檻達 0.5 秒、matcher 停用、輸入異常，或 NDT 位姿與車身運動不符。 |
+| STALE | 尚未初始化、缺 topic，或資料已過期。位姿／分數／迭代／輪速的預設期限為 0.6 秒，matcher 診斷為 2 秒。看訊息指出哪個來源缺資料。 |
+
+checker 以 NDT 位姿的時間戳為準，在最長 2 秒內積分帶正負號的車速及 yaw rate，與原始 NDT 的平面位置及朝向比較。位置差超過 0.35 m 或朝向差超過 20° 時鎖定 ERROR。NDT 中斷超過整個比較視窗後重新出現，也會鎖定 ERROR，因為此時無法核對中斷前後的位置。這兩種情況請人工停車、比對 RViz 的掃描與地圖，再從 Autoware 重新初始化定位。checker 觀察到離開再進入 INITIALIZED 後重新評估。它只發布告警，車輛控制仍由原系統負責。
+
+NVTL 與迭代門檻對應此分支的室內 matcher 設定，其餘門檻為待實測的初值。相似走廊內，穩定但錯誤的初始位置可能保持高分且運動一致。打滑或輪速／IMU 的時間誤差也可能導致運動差異。用 `bash lab3/record_lap.sh` 可將原始輸入與告警錄進同一包，下次定位跑掉時可對照告警時間與現場觀察。
+
 ## Track 1 speed change in the planning simulator
 
 Run `lab3/psim.sh` for the baseline, then exit the simulator and run
@@ -48,7 +76,7 @@ when several cameras are connected.
 
 The computer labelled B is on the C chassis. Edit the commented
 [launch.yaml](../launch.yaml) before the session. Both `./launch.sh` and
-`lab3/track1/run.sh` select `car_c`, CUDA NDT, v3.3 and RViz goal mode.
+`lab3/track1/run.sh` select `car_c`, CUDA NDT, v4.1 and RViz goal mode.
 The normal ceiling is 0.50 m/s. A qualifying Stage 4 route can request up
 to 2.5 m/s after the bump. The physical chassis selects `car_b` or `car_c`.
 They refuse a conflicting `FIELD_CAR`. Set `pose_source: ndt` for CPU or
@@ -94,9 +122,15 @@ with matching options after the stack starts to verify a staged or RViz profile.
 | `v3.0` | `lab3/maps/track1-v3.0` | v2.1-trial on the December 14 point cloud | `./launch.sh --map v3.0` |
 | `v3.1` | `lab3/maps/track1-v3.1` | Moved 2157, circular counterclockwise loop | `./launch.sh --map v3.1` |
 | `v3.2` | `lab3/maps/track1-v3.2` | Same parking, clockwise loop | `./launch.sh --map v3.2` |
-| `v3.3` | `lab3/maps/track1-v3.3` | Wider clockwise loop, original scan | `./launch.sh` |
+| `v3.3` | `lab3/maps/track1-v3.3` | Wider clockwise loop, original scan | `./launch.sh --map v3.3` |
+| `v3.4` | `lab3/maps/track1-v3.4` | Compact clockwise loop, original scan | `./launch.sh --map v3.4` |
 | `v4.1` | `lab3/maps/track1-v4.1` | Wider clockwise loop, open door | `./launch.sh --map v4.1` |
 | `v4.2` | `lab3/maps/track1-v4.2` | Wider counterclockwise loop, open door | `./launch.sh --map v4.2` |
+| `v4.3` | `lab3/maps/track1-v4.3` | Compact clockwise loop | `./launch.sh --map v4.3` |
+| `v4.4` | `lab3/maps/track1-v4.4` | Wider clockwise entry | `./launch.sh --map v4.4` |
+| `v4.5` | `lab3/maps/track1-v4.5` | Left-offset clockwise entry | `./launch.sh --map v4.5` |
+
+See [Car C v4.5 checks](track1/V45.md) for the low-speed steering trial and sensor diagnostics.
 
 For example, run `lab3/track1.sh ros-sim --field --map v2.1 --out tmp/track1`
 or `lab3/replay.sh --track1 --map v2.2`. The v2 proposals use a different
@@ -113,9 +147,9 @@ and [the correct map poses](track1/OPEN_DOOR.md). Approach 2385 from
 2396 and set the goal on 2417 for Stage 4. A short goal on 2410 or a
 start beyond the bump keeps the ordinary cap. Stale wheel, odometry or NDT
 data requests zero. The Stage 3 LiDAR stop hold and Stage 4 profile are
-available on v3.1, v3.2, v3.3, v4.1 and v4.2. Other maps retain a fixed cap.
+available on v3.1–v3.4 and v4.1–v4.5. Other maps retain a fixed cap.
 
-**Optional staged mode** uses the same five maps and still requires Enter. See the [map comparison and
+**Optional staged mode** uses the same maps and still requires Enter. See the [map comparison and
 test limits](track1/FIELD_REPORT.md#december-15-staged-runs). Use a built
 workspace and run `source install/setup.bash` from the AutoSDV root in each
 terminal. No submodule pins changed. Check the installed speed and launch packages
@@ -168,7 +202,7 @@ and across the bump. Acceleration starts only after the bump window and entry
 into 2410. The Track 1 ceiling is **2.5 m/s**. The governor reduces the
 request near the peak to limit overshoot and brakes before the 2 km/h
 lanelet 2417. Autoware handles the final stop.
-Lanelet 2410 allows 9 km/h on v3.1–v3.4 and v4.1–v4.3. The Car C speed PID is unchanged.
+Lanelet 2410 allows 9 km/h on v3.1–v3.4 and v4.1–v4.5. The Car C speed PID is unchanged. The speed request rises by at most 1.6 m/s per second and stays within 0.60 m/s above feedback during acceleration.
 
 The v2 benchmark reports the first-section average, bump range, measured peak,
 overall average, speed points and finish error. The scoring threshold is
@@ -206,7 +240,7 @@ For a simulation with the through route, use
 `lab3/track1.sh ros-sim --field --map v2.1-trial --follow-line --out tmp/track1`.
 Compare against the same command without `--follow-line` and against `--map v2.1`.
 The optional mode is also recognized by `launch.sh`. It does not engage the car.
-The default launch enables this profile on v3.3.
+The default launch enables this profile on v4.1.
 
 The mode accepts the v2 proposals, the elevator trial and all v3 and v4 maps. It requires a
 single continuous chain of explicit centerlines, which the draft lacks on its last

@@ -181,6 +181,25 @@ def turn_offsets(track, x, y):
     return c*(x-cx) + s*(y-cy), -s*(x-cx) + c*(y-cy)
 
 
+def turn_metrics(track, t, x, y, yaw, bodies):
+    heading = track.get('course_yaw_rad', 0.)
+    dx, dy = turn_offsets(track, x, y)
+    inside = np.flatnonzero(dy <= track['nominal_turn_area_width_m'] / 2)
+    crossed = (len(inside) > 1 and inside[0] > 0 and inside[-1] < len(y)-1
+               and np.all(np.diff(inside) == 1)
+               and abs(dx[inside[0]]) < 2 and abs(dx[inside[-1]]) < 2
+               and np.sin(yaw[inside[0]]-heading) < -.8 and np.sin(yaw[inside[-1]]-heading) > .8)
+    turn_s = turn_gap = None
+    if crossed:
+        turn_s = float(t[inside[-1]+1]-t[inside[0]])
+        # The car may straddle the open gate during entry and exit.
+        corners = np.asarray(bodies)[inside]
+        tx, ty = turn_offsets(track, corners[:, :, 0], corners[:, :, 1])
+        half = track['nominal_turn_area_width_m']/2
+        turn_gap = float(min(half-abs(tx).max(), ty.min()+half))
+    return crossed, turn_s, turn_gap, dy
+
+
 def assess_marked(rows, track, folder, field=False):
     data = np.asarray(rows, dtype=float)
     if data.ndim != 2 or data.shape[1] != 6 or len(data) < 2 or not np.isfinite(data).all():
@@ -210,20 +229,7 @@ def assess_marked(rows, track, folder, field=False):
         a, b = segment[[0, -1]]
         full_avg = float((along[b]-along[a])/(t[b]-t[a]))
         peak = float(max(v[segment]))
-    dx, dy = turn_offsets(track, x, y)
-    inside = np.flatnonzero(dy <= track['nominal_turn_area_width_m'] / 2)
-    crossed = (len(inside) > 1 and inside[0] > 0 and inside[-1] < len(y)-1
-               and np.all(np.diff(inside) == 1)
-               and abs(dx[inside[0]]) < 2 and abs(dx[inside[-1]]) < 2
-               and np.sin(yaw[inside[0]]-heading) < -.8 and np.sin(yaw[inside[-1]]-heading) > .8)
-    turn_s = turn_gap = None
-    if crossed:
-        turn_s = float(t[inside[-1]+1]-t[inside[0]])
-        # The car may straddle the open gate during entry and exit.
-        corners = np.asarray(bodies)[inside]
-        tx, ty = turn_offsets(track, corners[:, :, 0], corners[:, :, 1])
-        half = track['nominal_turn_area_width_m']/2
-        turn_gap = float(min(half-abs(tx).max(), ty.min()+half))
+    crossed, turn_s, turn_gap, dy = turn_metrics(track, t, x, y, yaw, bodies)
     margin = turn_wall_margin(folder, data[dy < 8.15, 1:4])
     ox, oy = track['temporary_obstacle_xy']
     gaps = np.array([oy - BOX_SIZE/2 - max(py for _, py in body) for body in bodies])

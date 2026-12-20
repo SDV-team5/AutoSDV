@@ -57,10 +57,11 @@ def run(node, mode, after, folder=None):
     from std_msgs.msg import String
     from std_srvs.srv import SetBool
 
-    if mode == 'entry':
-        from ndt_entry import EntryGate
+    checked = mode in ('entry', 'guarded')
+    if checked:
+        from ndt_entry import EntryGate, GuardedGate
         from pathlib import Path
-        window = EntryGate(Path(folder))
+        window = EntryGate(Path(folder)) if mode == 'entry' else GuardedGate()
     else:
         window = Window(mode, after)
     latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
@@ -89,7 +90,7 @@ def run(node, mode, after, folder=None):
         t = now()
         stamp = msg.header.stamp
         seconds = stamp.sec+stamp.nanosec*1e-9
-        if mode == 'entry':
+        if checked:
             fix = window.sample(key, t, seconds, msg)
             if fix is not None:
                 out.publish(fix)
@@ -110,7 +111,7 @@ def run(node, mode, after, folder=None):
     def report():
         nonlocal pending, confirmed
         t = now()
-        if mode == 'entry':
+        if checked:
             window.tick(t)
             return announce(window.status())
         window.advance(t)

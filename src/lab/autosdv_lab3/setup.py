@@ -41,6 +41,7 @@ setup(
             'lab3_check_lanelet = autosdv_lab3.lanelet_check:main',
             'lab3_sim_lap = autosdv_lab3.sim_lap:main',
             'lab3_route = autosdv_lab3.route:main',
+            'lab3_ndt_checker = autosdv_lab3.ndt_health_node:main',
             'lab3_grade = autosdv_lab3.grade:main',
             'lab3_localization_report = autosdv_lab3.localization_report:main',
             'lab3_lanelet_speed = autosdv_lab3.lanelet_speed:main',

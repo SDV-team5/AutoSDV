@@ -1,8 +1,10 @@
 """Timing, launch isolation and comparison checks, independent of ROS hardware."""
 import math
+from pathlib import Path
 from types import SimpleNamespace as Msg
 
 import pytest
+import yaml
 
 from live_log import Monitor, yaw_gap
 from ndt_test import arguments, stack_options
@@ -82,6 +84,11 @@ def test_live_and_raw_map_replay_options(tmp_path, monkeypatch):
     assert replay['pose_source'] == 'ndt' and replay['use_sim_time'] == 'true'
     assert replay['launch_map'] == replay['launch_sensing_driver'] == 'false'
     for config in (live, replay):
+        assert config['ndt_param_file'] == config['cuda_ndt_param_file']
+        params = yaml.safe_load(Path(config['ndt_param_file']).read_text())['/**']['ros__parameters']
+        assert params['sensor_points']['required_distance'] == 2.5
+        assert params['ndt']['resolution'] == 2.0
+        assert params['ndt']['max_iterations'] == 30
         assert all(config['launch_'+key] == 'false' for key in
                    ('vehicle', 'vehicle_interface', 'planning', 'control', 'perception', 'system'))
     monkeypatch.setenv('FIELD_CAR', 'car_b')

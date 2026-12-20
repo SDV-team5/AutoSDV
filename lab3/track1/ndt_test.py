@@ -11,6 +11,7 @@ import yaml
 from map_dir import map_directory
 from imu_profile import describe, vehicle_options
 from field_config import CARS, DEFAULT_CONFIG, POSE_SOURCES, load_config, select_car, select_serial
+from ndt_candidate import write_candidate
 from ndt_window import CORRECTION, TRIGGER
 from planning_params import write_map_loader_params
 from zed_serial import select as select_zed
@@ -29,8 +30,9 @@ def arguments(argv=None):
     maps.add_argument('--pcd', type=Path, help='single local PCD without a registered Lanelet map')
     parser.add_argument('--after', type=float, metavar='SECONDS',
                         help='time with fresh NDT, EKF and wheel/gyro twist after initialization (default 10)')
-    parser.add_argument('--mode', choices=('off', 'shadow', 'baseline', 'entry'), default='off',
-                        help='timed off/shadow, baseline fusion, or entry from 6145 to inbound 31024')
+    parser.add_argument('--mode', choices=('off', 'shadow', 'baseline', 'entry', 'guarded'), default='off',
+                        help='timed off/shadow, baseline, guarded fixes, or entry from 6145 to inbound 31024')
+    parser.add_argument('--candidate', action='store_true', help='test 1.45 m NDT with 0.16 m input voxels')
     parser.add_argument('--replay', action='store_true', help='sensor bag on /clock, built-in CPU NDT, no drivers')
     parser.add_argument('--zed-serial', metavar='SN', help='select the live ZED and its IMU (default ZED_SERIAL)')
     source = parser.add_mutually_exclusive_group()
@@ -39,6 +41,8 @@ def arguments(argv=None):
                         help='alias for --pose-source cuda_ndt')
     parser.add_argument('--no-rviz', action='store_true', help='use an external RViz')
     args = parser.parse_args(argv)
+    if args.mode == 'guarded' and args.after is not None:
+        parser.error('guarded checks every fix and does not use --after')
     if args.mode == 'entry' and (args.after is not None or args.map is None
                                  or args.map.name not in ('track1-v3.1', 'track1-v3.2', 'track1-v3.3', 'track1-v3.4',
                                                            'track1-v4.1', 'track1-v4.2', 'track1-v4.3')):
@@ -83,6 +87,10 @@ def stack_options(args, params):
         pointcloud_map_filter_param_path=str(CFG / 'pointcloud_map_filter_indoor.param.yaml'),
         rviz=str(bool(os.environ.get('DISPLAY')) and not args.no_rviz).lower(), rviz_respawn='false',
     )
+    if args.candidate:
+        ndt, grid = write_candidate(Path(opts['ndt_param_file']), Path(opts['ndt_voxel_grid_param_file']), params)
+        opts.update(ndt_param_file=str(ndt), cuda_ndt_param_file=str(ndt), ndt_voxel_grid_param_file=str(grid))
+        print('NDT candidate | 1.45 m resolution | 0.16 m input grid', flush=True)
     if args.map:
         track = yaml.safe_load((args.map / 'track.yaml').read_text())
         opts['lanelet2_map_loader_param_path'] = str(write_map_loader_params(
@@ -156,7 +164,7 @@ def main():
             select_zed(args.zed_serial, Path(folder) / 'zed')
         opts = stack_options(args, Path(folder))
         print(describe(opts), flush=True)
-        test = 'entry 6145 to 31024' if args.mode == 'entry' else f'{args.mode} after {args.after:g} s'
+        test = args.mode if args.mode in ('entry', 'guarded') else f'{args.mode} after {args.after:g} s'
         print(f"Manual RC only | {args.car} | {args.map or args.pcd} | {opts['pose_source']} | "
               f"{test} | no actuator", flush=True)
         service = LaunchService(argv=[])

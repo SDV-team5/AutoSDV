@@ -6,7 +6,7 @@ import time
 
 import yaml
 
-RATIOS = (132, 150, 160, 165)
+RATIOS = (132, 150, 160, 165, 175)
 SPEED_CAP = .35
 PROFILE = Path('config/car_c/autosdv_vehicle/actuator.param.yaml')
 BASE = dict(init_steer=400, min_steer=320, max_steer=480, steer_deadband=13)
@@ -51,6 +51,9 @@ def prepare(source, prefix, ratio):
 
 def select(prefix, ratio):
     from ament_index_python.packages import get_package_share_directory
+    if ratio == 175:
+        print('Car C calibration trial 175 | estimated full-lock PWM 325/475. '
+              'Check physical travel in both directions before use.', flush=True)
     source = Path(get_package_share_directory('individual_params'))
     profile = prepare(source, prefix, ratio)
     os.environ['AMENT_PREFIX_PATH'] = str(prefix) + os.pathsep + os.environ['AMENT_PREFIX_PATH']
@@ -62,17 +65,34 @@ def select(prefix, ratio):
 def verify(node, stack, ratio):
     """Withhold the speed heartbeat until the live actuator confirms the trial."""
     import rclpy
-    from imu_check import ACTUATOR, check_parameters
+    from imu_check import ACTUATOR, ParameterTimeout, check_parameters, unique_node
+    expected = dict(
+        **BASE, vehicle_id='car_c', hardware='real', dry_run=False, use_sim_time=False,
+        wheel_base=.319, max_steer_angle=.349, steer_deadband_min_angle=.01,
+        tire_angle_to_steer_ratio=float(ratio))
     deadline = time.monotonic() + 90.
+    reason = f'waiting for {ACTUATOR}/get_parameters'
+    print(f'Car C steering check | {reason} | 90 s budget', flush=True)
     while rclpy.ok() and stack.poll() is None and time.monotonic() < deadline:
         # DDS may advertise the service before discovery of its node name.
         names = [ns.rstrip('/') + '/' + name for name, ns in node.get_node_names_and_namespaces()]
         if ACTUATOR in names and ACTUATOR + '/get_parameters' in dict(node.get_service_names_and_types()):
-            check_parameters(node, ACTUATOR, dict(
-                **BASE, vehicle_id='car_c', hardware='real', dry_run=False, use_sim_time=False,
-                wheel_base=.319, max_steer_angle=.349, steer_deadband_min_angle=.01,
-                tire_angle_to_steer_ratio=float(ratio)))
-            print(f'Verified Car C steering ratio {ratio}.0 and 0.349 rad limit', flush=True)
-            return
-        rclpy.spin_once(node, timeout_sec=.2)
-    raise RuntimeError('Car C steering trial interrupted or actuator unavailable')
+            try:
+                check_parameters(node, ACTUATOR, expected, startup_deadline=deadline)
+            except ParameterTimeout as exc:
+                reason = str(exc)
+                remaining = deadline - time.monotonic()
+                if remaining <= 0 or not rclpy.ok() or stack.poll() is not None:
+                    break
+                print(f'Car C steering retry | {reason} | {remaining:.1f} s left', flush=True)
+            else:
+                unique_node(node, ACTUATOR)
+                if not rclpy.ok() or stack.poll() is not None or time.monotonic() >= deadline:
+                    reason = 'verification interrupted or response arrived too late'
+                    break
+                print(f'Verified Car C steering ratio {ratio}.0 and 0.349 rad limit', flush=True)
+                return
+        remaining = deadline - time.monotonic()
+        if remaining > 0:
+            rclpy.spin_once(node, timeout_sec=min(.2, remaining))
+    raise RuntimeError(f'Car C steering check failed ({reason}). Check actuator logs in play_log/latest/node/')

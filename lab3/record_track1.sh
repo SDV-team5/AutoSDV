@@ -11,13 +11,16 @@ if [[ -n $(git -C "$root" status --porcelain --untracked-files=no) ]]; then
 fi
 output=${1:-"$root/lab3/bags/track1_$(date +%Y_%m_%d-%H_%M_%S)_$revision"}
 mkdir -p -- "$(dirname -- "$output")"
-mapfile -t topics < "$root/src/lab/autosdv_lab3/config/record/run_topics.txt"
+topics=()
+while IFS= read -r topic; do
+    topics+=("$topic")
+done < "$root/src/lab/autosdv_lab3/config/record/run_topics.txt"
 extra=(
-    /rosout /diagnostics /diagnostics_graph/struct /diagnostics_graph/status
+    /rosout /diagnostics_graph/struct /diagnostics_graph/status
     /parameter_events /system/operation_mode/availability
     /system/fail_safe/mrm_state /system/emergency/hazard_status /api/fail_safe/mrm_request/list
     /map/vector_map /goal_pose /planning/mission_planning/goal
-    /initialpose3d /localization/twist_estimator/twist_with_covariance
+    /initialpose3d
     /localization/pose_twist_fusion_filter/biased_pose_with_covariance
     /track1/ndt_test/{status,correction}
     /localization/pose_estimator/exe_time_ms

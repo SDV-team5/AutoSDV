@@ -1,6 +1,7 @@
 """Check field settings and the independent mapping launch without starting hardware."""
 import os
 from pathlib import Path
+import shlex
 import subprocess
 
 import pytest
@@ -108,8 +109,11 @@ def test_launch_overrides_and_cap(tmp_path):
     assert any('pose_source:=ndt' in s for s in lines)
     lines = capture(tmp_path, 'launch.sh', '--config', path, '--dry-run', '--car', 'car_c',
                     '--zed-serial', '12345678')
-    stages = next(s for s in lines if 'track1.sh stages ' in s)
-    assert '--car car_c' in stages and '--zed-serial 12345678' in stages
+    prefix = 'Staged mode holds zero. Run in another sourced terminal: '
+    stages = shlex.split(next(s.removeprefix(prefix) for s in lines if s.startswith(prefix)))
+    assert stages[:2] == [str(ROOT / 'lab3/track1.sh'), 'stages']
+    assert stages[stages.index('--car') + 1] == 'car_c'
+    assert stages[stages.index('--zed-serial') + 1] == '12345678'
 
 
 def test_recording_uses_the_car_c_mapping_stack(tmp_path):

@@ -1,4 +1,4 @@
-# Track 1 map choices for December 19
+# Track 1 map choices for December 20
 
 | Map | Direction at the elevator | Scan | Main arc radius |
 |---|---|---|---|
@@ -8,15 +8,23 @@
 | v4.1 | Clockwise | December 19, open door | 1.375 m |
 | v4.2 | Counterclockwise | December 19, open door | 1.375 m |
 | v4.3 | Compact clockwise | December 19, open door | 1.020 m |
+| v4.4 | Wider clockwise entry | December 19, open door | 1.090 m |
+| v4.5 | Left-offset clockwise entry | December 19, open door | 1.150 m |
+
+See the [v4.4 field notes](V44_FIELD_NOTES.md), [v4.5 geometry and steering trials](V44_TURN_ANALYSIS.md)
+and [v4.5 U-turn starting pose](figures/v45-uturn-start.png).
+The core turn is 1.04 m wide on v4.4 and 1.18 m on v4.5.
 
 The six U-turn lanelets in v3.3, v3.4 and the v4 maps have a 1.26 km/h (0.35 m/s)
-limit. The lane widens from 0.70 m to about 0.89 m. The wider arc starts
+limit. On v3.3, the lane widens from 0.70 m to about 0.89 m. The wider arc starts
 earlier and the approach and exit blend into the two corridor legs.
 The first left turn, parking stops and speed section retain their geometry.
 Use v3.3 and v4.1 for a clockwise comparison. v4.2 reverses the loop and
 changes both connections to keep the same travel direction elsewhere.
 
 ## Compact turn on the v3.2 scan (v3.4)
+
+[Compare the manual trajectory with v3.4](figures/v34-manual.png).
 
 Select `./launch.sh --map v3.4 --follow-line`. Use the v3.2 coordinate
 frame for initialization and goals. The December 14 PCD and projector
@@ -73,7 +81,12 @@ before engaging Auto.
 Use 132 for a low-speed baseline. Test both steering directions in a clear
 area with manual takeover available before trying the elevator. Check for
 binding, overshoot and speed surges. Stop and restart between trials.
-150, 160 and 165 are calibration candidates, not measured gains. Compare
+The optional ratios 150, 160, 165 and 175 require physical calibration.
+At 175 the estimated full-lock commands are 325 and 475 counts, only
+five counts inside the configured range. The actual steering linkage
+may reach its stop sooner. Verify free travel in both directions with
+propulsion disabled before any driving trial. Keep the map and localization
+unchanged when comparing steering response. Compare
 wheel distance divided by absolute IMU yaw change in radians over a steady
 arc with the 1.02 m reference. Steering status echoes the command.
 Do not use the Lab 2 PWM-offset fit directly here, as it omits the 13-count
