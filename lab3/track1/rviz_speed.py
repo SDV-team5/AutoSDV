@@ -13,6 +13,7 @@ from autosdv_speed_limit.speed_limit import STAGE_REQUEST
 from path_clear import subscribe
 from stage_course import Course, Governor, STATUS_TOPIC
 from stages import healthy
+from steering_trial import UTURN_CAP
 
 
 class FieldLimits:
@@ -33,6 +34,9 @@ class FieldLimits:
         c = self.course
         if not authorized or not c.gates[4]-1.5 <= s <= c.finish:
             self.reset()
+            if self.config.get('slow_uturn') and c.gates[2] <= s < c.gates[3]:
+                self.phase = 'slow U-turn'
+                return min(self.slow, c.limit(s), UTURN_CAP)
             return min(self.slow, c.limit(s))
         if self.previous is not None:
             t, last = self.previous

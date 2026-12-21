@@ -61,6 +61,8 @@ def main():
     speed_file = params / ('track1_stages.yaml' if staged or rviz_speed else 'track1_field.yaml')
     mode = 'turn_dr' if args.localization_mode == 'turn_drl' else args.localization_mode
     trial = mode != 'baseline' or args.steer_ratio is not None
+    slow_uturn = (trial and mode == 'baseline' and follow
+                  and folder.resolve() == map_directory('v4.6').resolve())
     if trial:
         if car != 'car_c' or not rviz_speed:
             parser.error('Trial modes require Car C, a Track 1 stage map and --no-staged')
@@ -107,6 +109,11 @@ def main():
                 if mode != 'baseline':
                     settings['localization_mode'] = mode
                     settings['track1_stage_key'] += f'/{mode}'
+                if slow_uturn:
+                    settings['slow_uturn'] = True
+                    settings['track1_stage_key'] += f'/uturn-{steering_trial.UTURN_CAP:g}'
+                    print(f'v4.6 baseline | Stage 2 corridor and U-turn cap '
+                          f'{min(slow, steering_trial.UTURN_CAP):g} m/s', flush=True)
                 settings['track1_stage_key'] += '/rviz'
                 settings.update(source_map=str(folder.resolve()), course_speed_mps=slow,
                                 target_average_mps=cfg.target_average_mps,
@@ -118,7 +125,10 @@ def main():
             print(f'Fixed limit {slow:g} m/s. No Stage 4 profile on this map.', flush=True)
             speed_file.write_text(yaml.safe_dump(dict(max_speed_kmh=slow*3.6)))
         if follow:
-            subprocess.run([tool, 'prepare-line', folder, params/'map'], check=True)
+            cmd = [tool, 'prepare-line', folder, params/'map']
+            if slow_uturn:
+                cmd.append('--slow-uturn')
+            subprocess.run(cmd, check=True)
             folder = params/'map'
         subprocess.run([sys.executable, ROOT/'lab3/track1/planning_params.py', folder/'track.yaml',
                         params, '--obstacle-stop-margin', str(cfg.obstacle_stop_margin_m),

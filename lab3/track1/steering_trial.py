@@ -8,6 +8,8 @@ import yaml
 
 RATIOS = (132, 150, 160, 165, 175)
 SPEED_CAP = .35
+# v4.6 baseline only. Stay above the configured 0.25 m/s engage velocity.
+UTURN_CAP = .28
 PROFILE = Path('config/car_c/autosdv_vehicle/actuator.param.yaml')
 BASE = dict(init_steer=400, min_steer=320, max_steer=480, steer_deadband=13)
 RATIO = 'tire_angle_to_steer_ratio'

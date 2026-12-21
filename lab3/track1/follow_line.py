@@ -12,6 +12,7 @@ from bench import footprint
 from course import FRONT, REAR
 from marked_bench import outside_lanes, reference_centerline, road_chain
 from map_dir import map_directory
+from steering_trial import UTURN_CAP
 
 # Trial values for the RC plant. Leave braking and the final speed profile to Autoware.
 TIGHT_CURVATURE = .70  # 1/m
@@ -70,7 +71,7 @@ def check_body(lanes):
             raise ValueError(f'footprint leaves lanelet {lane.id} near ({x:.2f}, {y:.2f})')
 
 
-def prepare_map(source, dest):
+def prepare_map(source, dest, *, slow_uturn=False):
     """Preserve every path, lane ID, stop and lower limit. Write only into a new folder."""
     track = yaml.safe_load((source / 'track.yaml').read_text())
     if track.get('track1_cornering') is not True:
@@ -80,6 +81,13 @@ def prepare_map(source, dest):
     check_body(lanes)
     osm = ET.parse(source / 'lanelet2_map.osm')
     limited = []
+    corridor = set()
+    if slow_uturn:
+        ids = [lane.id for lane in lanes]
+        corridor = set(ids[ids.index(2424):ids.index(2255)])
+        if not {2435, 2521, 2512} <= corridor:
+            raise ValueError('unexpected Stage 2 lane order')
+        print(f'Stage 2 private map | cap {UTURN_CAP*3.6:.3f} km/h on {sorted(corridor)}', flush=True)
     for relation in osm.findall('relation'):
         lane_id = int(relation.attrib['id'])
         if lane_id not in peaks:
@@ -90,7 +98,10 @@ def prepare_map(source, dest):
         current = float(limits[0].attrib['v'])
         if not np.isfinite(current) or current <= 0:
             raise ValueError(f'invalid speed limit on lanelet {lane_id}')
-        if peaks[lane_id] >= TIGHT_CURVATURE and current > BEND_KMH:
+        if lane_id in corridor:
+            if current > UTURN_CAP*3.6:
+                limits[0].set('v', f'{UTURN_CAP*3.6:.3f}')
+        elif peaks[lane_id] >= TIGHT_CURVATURE and current > BEND_KMH:
             limits[0].set('v', str(BEND_KMH))
             limited.append(lane_id)
     dest.mkdir()
@@ -105,8 +116,9 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('source', type=map_directory)
     parser.add_argument('dest', type=Path)
+    parser.add_argument('--slow-uturn', action='store_true')
     args = parser.parse_args()
     try:
-        prepare_map(args.source, args.dest)
+        prepare_map(args.source, args.dest, slow_uturn=args.slow_uturn)
     except (ValueError, OSError, ET.ParseError) as exc:
         parser.error(str(exc))

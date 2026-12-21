@@ -51,7 +51,7 @@ def test_refuse_unexpected_calibration(tmp_path, before, after):
 @pytest.mark.parametrize('version,mode,ratio', [
     ('v3.4', 'baseline', 150), ('v3.4', 'adaptive', 150), ('v3.4', 'turn_dr', 150),
     ('v3.4', 'turn_drl', 150), ('v4.5', 'baseline', 175), ('v4.5', 'turn_dr', 175),
-    ('v4.6', 'baseline', 150), ('v4.6', 'turn_dr', 175)])
+    ('v4.6', 'baseline', 150), ('v4.6', 'baseline', 175), ('v4.6', 'turn_dr', 175)])
 def test_trial_launch(tmp_path, monkeypatch, version, mode, ratio):
     source = install(tmp_path)
     monkeypatch.setenv('AMENT_PREFIX_PATH', str(tmp_path/'install'))
@@ -97,6 +97,25 @@ def test_trial_launch(tmp_path, monkeypatch, version, mode, ratio):
     canonical = 'turn_dr' if mode == 'turn_drl' else mode
     assert settings.get('localization_mode', 'baseline') == canonical
     suffix = '' if mode == 'baseline' else '/'+canonical
+    slow = version == 'v4.6' and mode == 'baseline'
+    assert settings.get('slow_uturn', False) is slow
+    if slow:
+        from stage_course import Course
+        from rviz_speed import FieldLimits
+        suffix = '/uturn-0.28'
+        source_course = Course(Path(settings['source_map']))
+        private = Course(work/'map')
+        governor = FieldLimits(source_course, settings)
+        for lane, s in source_course.seam.items():
+            inside = source_course.gates[2] <= s < source_course.gates[3]
+            if inside:
+                assert private.limit(s+.01) == pytest.approx(.28)
+            expected = .28 if inside else min(.35, source_course.limit(s+.01))
+            assert governor.step(0., s+.01, 0., False) == pytest.approx(expected)
+        assert source_course.limit(source_course.gates[2]) > .28
+        assert governor.step(1., source_course.seam[2521], .35, True) == pytest.approx(.28)
+        governor.slow = .20
+        assert governor.step(2., source_course.seam[2521], .25, True) == .20
     assert settings['track1_stage_key'].endswith(f'/steer-{ratio}'+suffix+'/rviz')
     assert settings['steering_trial_ratio'] == ratio
     assert f'{ratio}.0' in (Path(lookup('individual_params'))/trial.PROFILE).read_text()
