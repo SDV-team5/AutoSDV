@@ -23,6 +23,18 @@ mode=baseline
 case "$action" in
     manual-dr|drive-dr|dry-run-dr) mode=turn_dr; action=${action%-dr} ;;
 esac
+# A tmux window may not have loaded .envrc. Use the project's local-only
+# Cyclone configuration for both sides of the v4.6 trial, including rosbag.
+# Observers below still follow the actual running NDT process.
+if [[ $version == v4.6 && $action != monitor && $action != probe ]]; then
+    if [[ ! -r "$repo/cyclonedds.xml" ]]; then
+        echo "Missing $repo/cyclonedds.xml. Keep STOP." >&2
+        exit 1
+    fi
+    export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
+    export CYCLONEDDS_URI="file://$repo/cyclonedds.xml"
+    echo "v4.6 | RMW $RMW_IMPLEMENTATION | domain ${ROS_DOMAIN_ID:-0} | $CYCLONEDDS_URI"
+fi
 ratio=150
 if [[ $action == drive || $action == dry-run ]]; then
     ratio=${2-150}

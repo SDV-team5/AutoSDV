@@ -191,3 +191,23 @@ def test_planning_readback_detects_wrong_rate_and_speed_file(tmp_path, monkeypat
     (folder/'map'/'lanelet2_map.osm').write_text('old map')
     with pytest.raises(ValueError, match='active map'):
         check_planning.verify(15., configured_map(cfg), cfg, False, True)
+
+
+def test_v46_driver_preview_and_recorder_use_same_local_dds(tmp_path):
+    repo = tmp_path/'repo'
+    folder = repo/'lab3/track1'
+    folder.mkdir(parents=True)
+    for name in ('v46.sh', 'car_c_field.sh'):
+        (folder/name).write_bytes((ROOT/'lab3/track1'/name).read_bytes())
+    (repo/'install').mkdir()
+    (repo/'install/setup.bash').touch()
+    (repo/'cyclonedds.xml').touch()
+    for name in ('launch.sh', 'lab3/record_track1.sh'):
+        script = repo/name
+        script.write_text('#!/bin/bash\necho "$RMW_IMPLEMENTATION $ROS_DOMAIN_ID $CYCLONEDDS_URI"\n')
+        script.chmod(0o755)
+    for action, rmw in [('dry-run-dr', 'rmw_fastrtps_cpp'), ('record', '')]:
+        env = dict(os.environ, RMW_IMPLEMENTATION=rmw, ROS_DOMAIN_ID='17',
+                   CYCLONEDDS_URI='file:///other.xml')
+        result = subprocess.check_output(['bash', str(folder/'v46.sh'), action], env=env, text=True)
+        assert result.splitlines()[-1] == f'rmw_cyclonedds_cpp 17 file://{repo}/cyclonedds.xml'

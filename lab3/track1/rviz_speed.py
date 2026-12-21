@@ -61,6 +61,7 @@ def full_straight(route):
 
 def run(node, course, settings, stack):
     import rclpy
+    from rclpy.executors import SingleThreadedExecutor
     from rclpy.qos import DurabilityPolicy, QoSProfile, qos_profile_sensor_data
     from autoware_adapi_v1_msgs.msg import OperationModeState, RouteState
     from autoware_internal_planning_msgs.msg import VelocityLimit
@@ -130,13 +131,23 @@ def run(node, course, settings, stack):
         status.publish(String(data=json.dumps(dict(stamp=t, key=course.key, event='sample', mode='rviz',
             stage=stage, phase=phase, s=s, limit_mps=limit, scan=guard.state,
             max_speed_mps=settings['max_speed_mps'], target_average_mps=settings['target_average_mps']))))
-        if phase != last:
-            print(f'RViz speed | {phase} | request {limit:.2f} m/s', flush=True)
-            last = phase
+        route_set = state is not None and state.state == RouteState.SET
+        notice = ('BLOCKED, keep STOP' if limit <= 0 else
+                  'route set' if route_set else 'waiting for route')
+        if (phase, notice) != last:
+            print(f'RViz speed | {phase} | request {limit:.2f} m/s | {notice}', flush=True)
+            last = phase, notice
 
     node.create_timer(.05, tick)
-    while rclpy.ok() and stack.poll() is None:
-        rclpy.spin_once(node, timeout_sec=.1)
+    # Keep subscriptions registered across callbacks. Repeatedly adding
+    # and removing the node from the global executor adds work per IMU sample.
+    executor = SingleThreadedExecutor()
+    executor.add_node(node)
+    try:
+        while rclpy.ok() and stack.poll() is None:
+            executor.spin_once(timeout_sec=.1)
+    finally:
+        executor.shutdown()
 
 
 def main():

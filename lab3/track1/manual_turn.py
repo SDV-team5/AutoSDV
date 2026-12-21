@@ -2,6 +2,7 @@
 from pathlib import Path
 import sys
 
+from gyro_calibration import INPUT_TIMEOUTS
 from localization_bridge import Bridge
 from ndt_window import ODOM
 from stage_course import Course
@@ -30,8 +31,9 @@ def run(node, folder):
         # only before the first movement after initialization. Bias independently
         # checks wheel speed, scan stability, NDT fixes and stationary IMU noise.
         bias = bridge.bias
-        bridge.set_stop(bool(bridge.ready and bias.speeds and not bridge.manual_moved
-                             and not bias.fault and not bridge.selector.fault))
+        bridge.set_stop(bool(bridge.ready and bias.speeds and not bridge.moved
+                             and (not bias.fault or bias.fault in INPUT_TIMEOUTS)
+                             and not bridge.selector.fault))
         try:
             bridge.checked_pose(bridge.now())
         except ValueError:

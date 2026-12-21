@@ -3,6 +3,7 @@ from collections import deque
 import math
 
 from field_localization import Bias, Selector, attitude, DEG
+from gyro_calibration import IMU_TIMEOUT, WHEEL_TIMEOUT, INPUT_TIMEOUTS
 from localization_profile import RAW, SENSOR, POSE, IMU
 from stages import timestamp
 from turn_scan import points, Walls
@@ -80,17 +81,38 @@ class Bridge:
         self.epoch = self.now()
         self.selector = Selector(self.course, self.mode)
         self.bias = Bias()
-        self.manual_moved = False
+        self.moved = False
+        self.early_request = False
         self.bias.set_stop(self.stopped)
         self.last_report = -math.inf
         self.scans = deque(maxlen=8)
         self.fixes = {}
         self.last_msg = None
+        self.last_published = -math.inf
 
     def set_stop(self, stopped):
         # The operation mode is latched and may arrive before initialization.
+        b, s = self.bias, self.selector
+        if self.stopped and not stopped:
+            # A fault already present at rest must never become permission to
+            # drive. Allow another *stationary* calibration after explicit STOP.
+            self.early_request = bool(
+                b.fault in INPUT_TIMEOUTS and not self.manual and not self.moved
+                and not s.fault and s.start is None and s.progress is not None
+                and s.progress < s.entry and self.stationary_feedback(self.now()))
+            if b.fault and not self.early_request:
+                s.fault = s.fault or b.fault
+        elif stopped and self.early_request:
+            if not self.stationary_feedback(self.now()):
+                s.fault = s.fault or 'stationary feedback lost during blocked start'
+            self.early_request = False
         self.stopped = stopped
-        self.bias.set_stop(stopped)
+        b.set_stop(stopped)
+
+    def stationary_feedback(self, now):
+        b = self.bias
+        return (bool(b.speeds) and -.05 <= now-b.last_wheel <= WHEEL_TIMEOUT
+                and b.last_wheel-b.still >= .3 and abs(b.speeds[-1][1]) < .03)
 
     def check_graph(self):
         previous = self.graph
@@ -100,7 +122,7 @@ class Bridge:
 
     def imu(self, msg):
         t = timestamp(msg.header.stamp)
-        if msg.header.frame_id != 'base_link' or not -.05 <= self.now()-t <= .3:
+        if msg.header.frame_id != 'base_link' or not -.05 <= self.now()-t <= IMU_TIMEOUT:
             return
         rate = self.bias.correct(t, msg.angular_velocity.z)
         if rate is not None:
@@ -114,12 +136,17 @@ class Bridge:
         if t < self.epoch or not -.05 <= self.now()-t <= .30:
             return
         if key == 'wheel':
+            if self.early_request and (not math.isfinite(msg.longitudinal_velocity)
+                                       or abs(msg.longitudinal_velocity) >= .03
+                                       or t-self.bias.last_wheel > WHEEL_TIMEOUT):
+                self.selector.fault = self.selector.fault or 'motion or wheel gap during blocked start'
             self.bias.wheel(t, msg.longitudinal_velocity)
-            if self.manual and abs(msg.longitudinal_velocity) >= .03:
-                self.manual_moved = True
-                if not self.bias.calibrated:
-                    self.selector.fault = 'motion before stationary calibration'
-                self.set_stop(False)
+            if abs(msg.longitudinal_velocity) >= .03:
+                self.moved = True
+                if self.manual:
+                    if not self.bias.calibrated:
+                        self.selector.fault = 'motion before stationary calibration'
+                    self.set_stop(False)
         elif key == 'odom' and msg.header.frame_id == 'map':
             try:
                 self.selector.add(t, attitude(msg.pose.pose))
@@ -173,24 +200,31 @@ class Bridge:
                 source, data = result
                 self.bias.observation(t, source, data)
                 if self.bias.fault and not self.stopped:
-                    self.selector.fault = self.bias.fault
+                    if not self.early_request or s.start is not None:
+                        s.fault = s.fault or self.bias.fault
+                    # No correction or speed permission while blocked. In STOP
+                    # the selector must still be able to collect real NDT fixes.
                     return
                 if source == 'wall':
                     z = self.course.pose(self.selector.progress)[2]
                     msg = planar_pose(self.pose_type, header, data, z)
                 self.pose_out.publish(msg)
                 self.last_msg = msg
+                self.last_published = t
 
     def checked_pose(self, now):
         s, b = self.selector, self.bias
+        if self.early_request and not self.stationary_feedback(now):
+            s.fault = s.fault or 'stationary feedback lost during blocked start'
+        stale = b.stale_input(now)
         reason = s.fault or b.fault
         if not reason:
             if not self.ready or not self.graph:
                 reason = 'waiting for initialization and unique sensor/estimator wiring'
             elif not b.calibrated:
                 reason = b.wait if b.stopped else 'select STOP before gyro calibration'
-            elif not -.05 <= now-b.last_imu <= .30 or not -.05 <= now-b.last_wheel <= .25:
-                reason = 'stale IMU or wheel'
+            elif stale:
+                reason = stale
             elif self.last_msg is None or not -.05 <= now-s.last <= .5:
                 reason = 'waiting for verified observation'
             elif self.mode == 'turn_dr' and s.phase == 'CHECK':
@@ -198,21 +232,28 @@ class Bridge:
             if reason and b.calibrated:
                 if s.start is not None:
                     s.fault = reason
-                elif not b.stopped or not self.graph or reason == 'stale IMU or wheel':
+                elif not b.stopped or not self.graph or stale:
                     b.fail(reason)
         state = ('FAULT' if s.fault or b.fault else 'WAIT') if reason else s.phase
         message = reason or 'verified'
-        if b.fault and not s.fault:
+        if s.fault:
+            message += ' / keep STOP and reinitialize after diagnosis'
+        elif b.fault:
             message += ' / ' + (b.wait if b.stopped else 'select STOP to recheck')
         summary = f'{self.mode} | {state} | {message}'
         if summary != self.last_status or now-self.last_report >= .5:
             def dps(value):
                 return 'n/a' if value is None else f'{value/DEG:+.3f}'
 
+            def age(stamp):
+                return f'{(now-stamp)*1000:.0f}' if math.isfinite(stamp) else 'n/a'
+
             residual = None if b.estimate is None else b.estimate-b.value
             progress = 'n/a' if s.progress is None else f'{s.progress:.2f}'
             text = (f'{summary} | s={progress} entry={s.entry:.2f} exit={s.exit:.2f} '
                     f'rejoin={min(s.good, 4) if s.recovery is not None else 0}/4 | '
+                    f'age_ms imu={age(b.last_imu)} wheel={age(b.last_wheel)} '
+                    f'scan={age(b.last_scan)} verified_pose={age(self.last_published)} | '
                     f'input={dps(b.raw)} estimate={dps(b.estimate)} '
                     f'bias={dps(b.value)} residual={dps(residual)} output={dps(b.output)} deg/s')
             self.status.publish(self.text(data=text))

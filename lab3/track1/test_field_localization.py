@@ -494,10 +494,10 @@ def test_manual_bridge_motion_before_calibration_latches_fault():
     b.reset(True)
     msg = Msg(header=Msg(stamp=Msg(sec=1, nanosec=0)), longitudinal_velocity=.2)
     b.observe('wheel', msg)
-    assert b.manual_moved and not b.stopped
+    assert b.moved and not b.stopped
     assert 'motion before' in b.selector.fault
     b.reset(False)
-    assert not b.selector.fault and not b.manual_moved
+    assert not b.selector.fault and not b.moved
 
 
 @pytest.mark.parametrize('version', ['v4.5', 'v4.6'])
@@ -518,3 +518,94 @@ def test_full_turn_including_bad_ndt_and_first_second_after_exit(version):
         assert not s.fault
         t += .1
     assert s.phase == 'FUSED' and s.rejoined is not None and t-s.rejoined > 1.
+
+
+def blocked_start():
+    """Reproduce a timeout at rest on the v4.6 approach before mode transition."""
+    b = Bridge.__new__(Bridge)
+    b.mode, b.ready, b.stopped, b.manual = 'turn_dr', None, True, False
+    b.course = Course(map_directory('v4.6'))
+    b.clock = 0.
+    b.now = lambda: b.clock
+    b.reset(True)
+    b.graph = True
+    b.log, b.published = [], []
+    b.pose_out = Msg(publish=b.published.append)
+    b.status, b.text, b.last_status = Msg(publish=b.log.append), Msg, None
+    b.node = Msg(get_logger=lambda: Msg(info=lambda x: None))
+    b.bias = stationary(.2)
+    for t in (6.7, 6.8, 6.9):
+        sample(b.selector, t, 30.42)
+    b.clock = 7.32
+    for i in range(700, 733):
+        b.bias.wheel(i*.01, 0.)
+    with pytest.raises(ValueError, match='stale IMU'):
+        b.checked_pose(b.now())
+    assert 'age_ms imu=330 wheel=0' in b.log[-1].data
+    return b
+
+
+def stationary_updates(b, begin, end):
+    from localization_bridge import planar_pose
+    x, y, z, yaw = b.course.pose(30.42)
+    ref = (x, y, yaw, z, 0., 0.)
+    cloud = walls()
+    for i in range(begin, end):
+        t = b.clock = i*.01
+        b.bias.wheel(t, 0.)
+        b.bias.correct(t, (.2+.08*math.sin(4*i))*DEG)
+        if i % 10 == 0:
+            b.bias.scan(t, cloud)
+            b.selector.add(t-.01, ref)
+            b.selector.add(t+.01, ref)
+            header = Msg(stamp=t)
+            b.scans.append((t, header, cloud))
+            b.fixes[t] = planar_pose(pose_msg, header, ref[:3], z)
+            b.flush()
+
+
+def test_blocked_request_cannot_recover_in_auto_and_needs_new_stop_evidence():
+    b = blocked_start()
+    b.set_stop(False)
+    b.set_stop(False)  # successive operation mode updates
+    stationary_updates(b, 733, 1450)
+    assert not b.published and not b.selector.fault
+    with pytest.raises(ValueError, match='stale IMU'):
+        b.checked_pose(b.now())
+    b.set_stop(True)
+    stationary_updates(b, 1450, 2040)
+    assert b.published and not b.bias.calibrated
+    with pytest.raises(ValueError, match='stale IMU'):
+        b.checked_pose(b.now())
+    stationary_updates(b, 2040, 2150)
+    assert b.bias.calibrated and b.checked_pose(b.now()) is b.published[-1]
+
+
+@pytest.mark.parametrize('event', ['motion', 'gap', 'turn', 'prior movement', 'new fault'])
+def test_blocked_request_requires_uninterrupted_stationary_feedback(event):
+    b = blocked_start()
+    if event == 'turn':
+        b.selector.start = 7.
+    if event == 'prior movement':
+        b.moved = True
+    if event == 'new fault':
+        b.bias.fault = 'gyro and LiDAR heading disagree'
+    b.set_stop(False)
+    if event == 'motion':
+        b.clock = 7.35
+        b.observe('wheel', Msg(header=Msg(stamp=Msg(sec=7, nanosec=350000000)),
+                               longitudinal_velocity=.1))
+    if event == 'gap':
+        b.clock = 7.6
+    else:
+        stationary_updates(b, 736, 751)
+    b.set_stop(True)
+    assert b.selector.fault and not b.published
+    with pytest.raises(ValueError):
+        b.checked_pose(b.now())
+
+
+def test_wheel_timeout_has_its_own_reason():
+    b = stationary(.2)
+    assert not b.stale_input(7.23)
+    assert b.stale_input(7.26) == 'stale wheel'

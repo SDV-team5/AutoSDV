@@ -10,6 +10,11 @@ from turn_scan import same_scene
 DEG = math.pi / 180
 SMALL = .3 * DEG
 MAX_TRIAL_BIAS = 6. * DEG
+IMU_TIMEOUT = .30
+WHEEL_TIMEOUT = .25
+STALE_IMU = 'stale IMU'
+STALE_WHEEL = 'stale wheel'
+INPUT_TIMEOUTS = (STALE_IMU, STALE_WHEEL, 'gyro stream interrupted', 'wheel stream interrupted')
 
 
 class Bias:
@@ -51,13 +56,20 @@ class Bias:
         self.clear()
         self.track.clear()
 
+    def stale_input(self, now):
+        if not -.05 <= now-self.last_imu <= IMU_TIMEOUT:
+            return STALE_IMU
+        if not -.05 <= now-self.last_wheel <= WHEEL_TIMEOUT:
+            return STALE_WHEEL
+        return ''
+
     def wheel(self, t, v):
         if t <= self.last_wheel:
             return
         if not math.isfinite(v):
             self.fail('invalid wheel speed')
             return
-        if self.calibrated and t-self.last_wheel > .25:
+        if self.calibrated and t-self.last_wheel > WHEEL_TIMEOUT:
             self.fail('wheel stream interrupted')
         if t-self.last_wheel > .2 or abs(v) >= .03:
             self.still = t
@@ -174,7 +186,7 @@ class Bias:
         if not math.isfinite(rate):
             self.fail('nonfinite gyro')
             return None
-        if self.calibrated and t-self.last_imu > .30:
+        if self.calibrated and t-self.last_imu > IMU_TIMEOUT:
             self.fail('gyro stream interrupted')
         if t-self.last_imu > .15:
             self.clear()
