@@ -42,6 +42,8 @@ class StopHold:
         self.state = 'unknown'
         self.held = False
         self.pending = False
+        self.restart = None
+        self.last_tick = None
 
     def observe(self, stamp, state):
         if not math.isfinite(stamp) or (self.last is not None and stamp <= self.last):
@@ -73,6 +75,26 @@ class StopHold:
               and self.last-self.since >= CLEAR_SECONDS):
             self.held = False
         return self.held
+
+    def limit(self, now, in_zone, speed, requested, smooth_restart):
+        """Apply holds immediately. Only ramp an increase after a confirmed clearance."""
+        dt = 0. if self.last_tick is None else now-self.last_tick
+        self.last_tick = now
+        if self.hold(now, in_zone, speed):
+            self.restart = 0. if smooth_restart else None
+            return 0.
+        if self.restart is None:
+            return requested
+        # Wait for motion before increasing the cap. The native planner may
+        # still be holding its own stop after the raw scan has cleared.
+        if abs(speed) < .03 or self.restart == 0. or not 0. < dt <= .25:
+            self.restart = min(.26, requested)
+        else:
+            self.restart = min(requested, self.restart + .06*dt)
+        result = self.restart
+        if result >= requested > .26:
+            self.restart = None
+        return result
 
 
 def subscribe(node, margin):

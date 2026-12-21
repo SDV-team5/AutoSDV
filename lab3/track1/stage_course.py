@@ -32,6 +32,7 @@ class Course:
         if track.get('stage_protocol') != 1:
             raise ValueError('staged operation needs v3.1, v3.2, v3.3, v3.4, v4.1, v4.2 or v4.3')
         self.key = map_key(folder)
+        self.rc_avoidance = track.get('rc_avoidance', False)
         self.ids = [lane.id for lane in lanes]
         lines = [lane.mapped_centerline for lane in lanes]
         self.points = np.vstack([p[:-1] for p in lines] + [lines[-1][-1:]])

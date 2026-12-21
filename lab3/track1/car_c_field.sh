@@ -38,13 +38,13 @@ if [[ $version == v4.6 && $action != monitor && $action != probe ]]; then
     export CYCLONEDDS_URI="file://$repo/cyclonedds.xml"
     echo "v4.6 | RMW $RMW_IMPLEMENTATION | domain ${ROS_DOMAIN_ID:-0} | $CYCLONEDDS_URI"
 fi
-ratio=150
+drive=(--follow-line --no-staged --localization-mode "$mode")
 if [[ $action == drive || $action == dry-run ]]; then
-    ratio=${2-150}
-    case "$ratio" in 150|160|165|175) ;; *) echo 'Use 150, 160, 165 or 175.'; exit 2 ;; esac
     if (( $# > 2 )); then echo 'Unexpected arguments.'; exit 2; fi
+    if [[ $version == v4.5 || $# == 2 ]]; then
+        drive+=(--steer-ratio "${2-150}")
+    fi
 fi
-drive=(--follow-line --no-staged --steer-ratio "$ratio" --localization-mode "$mode")
 case "$action" in
  manual|drive)
     if command -v xdpyinfo >/dev/null; then xdpyinfo >/dev/null || exit 1; fi
@@ -77,7 +77,7 @@ case "$action" in
     if [[ "$1" == probe ]]; then
         exec python3 lab3/track1/field_probe.py
     fi
-    python3 lab3/track1/ndt_readback.py
+    python3 lab3/track1/ndt_readback.py "$version"
     flags=()
     if [[ "${2:-}" == drive ]]; then flags=(--drive); fi
     lab3/track1.sh imu-check --zed-serial 50838800 "${flags[@]}"

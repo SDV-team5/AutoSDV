@@ -138,3 +138,20 @@ def test_exact_ndt_publisher():
     pub.node_name = 'other'
     with pytest.raises(ValueError, match='Unexpected publisher .*/other'):
         publisher_id([pub])
+
+
+def test_v46_requires_fine_grid_score_and_laplace(proc):
+    from ndt_candidate import write_v46
+    from ndt_readback import V46
+    root, files = proc
+    with pytest.raises(ValueError, match='ndt.resolution'):
+        report(None, root, V46)
+    ndt, _, _ = write_v46(files)
+    (files/'ordered-1-file.yaml').write_bytes(ndt.read_bytes())
+    assert 'LAUNCH INPUT' in report({'ndt.resolution': None}, root, V46)
+    assert 'VERIFIED' in report(V46, root, V46)
+    with pytest.raises(ValueError, match='ndt.resolution'):
+        report({'ndt.resolution': 2.}, root, V46)
+    (files/'ordered-2-inline.yaml').write_text('/**:\n  ros__parameters:\n    ndt.resolution: 2.0')
+    with pytest.raises(ValueError, match='ndt.resolution'):
+        report(None, root, V46)

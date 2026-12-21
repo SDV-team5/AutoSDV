@@ -75,7 +75,7 @@
     <arg name="behavior_path_planner_side_shift_module_param_path" value="$(var behavior_path_config_path)/side_shift/side_shift.param.yaml"/>
     <arg
       name="behavior_path_planner_static_obstacle_avoidance_module_param_path"
-      value="$(var behavior_path_config_path)/autoware_behavior_path_static_obstacle_avoidance_module/static_obstacle_avoidance.param.yaml"
+      value="$(eval &quot;'$(var rc_corner_config_dir)' or '$(var behavior_path_config_path)/autoware_behavior_path_static_obstacle_avoidance_module'&quot;)/static_obstacle_avoidance.param.yaml"
     />
     <arg name="behavior_path_planner_avoidance_by_lc_module_param_path" value="$(var behavior_path_config_path)/avoidance_by_lane_change/avoidance_by_lane_change.param.yaml"/>
     <arg name="behavior_path_planner_sampling_planner_module_param_path" value="$(var behavior_path_config_path)/sampling_planner/sampling_planner.param.yaml"/>

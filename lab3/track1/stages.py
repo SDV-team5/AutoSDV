@@ -186,8 +186,11 @@ def run(node, course, governor, margin):
             else:
                 over_limit = None
             limit = governor.step(t, s, v)
-            if guard.hold(t, course.obstacle_zone(s), v):
-                limit, governor.phase = 0., 'obstacle hold'
+            limit = guard.limit(t, course.obstacle_zone(s), v, limit, course.rc_avoidance)
+            if guard.held:
+                governor.phase = 'obstacle hold'
+            elif guard.restart is not None and limit > 0.:
+                governor.phase = 'obstacle restart'
             if not engaged and started and abs(v) >= STOPPED:
                 raise RuntimeError('unexpected motion before engagement')
             event = 'sample'

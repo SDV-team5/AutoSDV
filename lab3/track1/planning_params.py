@@ -58,25 +58,20 @@ def write_behavior_params(defaults, out, forward_length, planning_hz=None):
     return path
 
 
-def write_cornering_params(config, out, enabled=True, follow_line=False, obstacle_stop_margin=.65):
-    """Apply the corridor tuning to complete ROS parameter files, preserving other limits."""
-    from ament_index_python.packages import get_package_share_directory
+OPTIMIZER_KEYS = (
+    'option.enable_outside_drivable_area_stop',
+    'option.use_footprint_polygon_for_outside_drivable_area_check',
+    'mpt.option.steer_limit_constraint',
+    'mpt.weight.soft_collision_free_weight',
+    'mpt.weight.lat_error_weight',
+)
 
-    upstream = Path(get_package_share_directory('autoware_launch')) / 'config'
-    lane = upstream / 'planning/scenario_planning/lane_driving'
-    sources = {
-        'lanelet2_map_loader': out / 'lanelet2_map_loader.param.yaml',
-        'behavior_path_planner': out / 'behavior_path_planner.param.yaml',
-        'behavior_velocity_planner': lane / 'behavior_planning/behavior_velocity_planner/behavior_velocity_planner.param.yaml',
-        'stop_line': lane / 'behavior_planning/behavior_velocity_planner/stop_line.param.yaml',
-        'obstacle_stop': config / 'planning_rc/obstacle_stop.param.yaml',
-        'path_optimizer': out / 'path_optimizer.param.yaml',
-        'velocity_smoother': out / 'velocity_smoother.param.yaml',
-        'drivable_area_expansion': lane / 'behavior_planning/behavior_path_planner/drivable_area_expansion.param.yaml',
-        'elastic_band_smoother': lane / 'motion_planning/path_smoother/elastic_band_smoother.param.yaml',
-        'mpc': config / 'control_rc/mpc.param.yaml',
-        'vehicle_cmd_gate': upstream / 'control/vehicle_cmd_gate/vehicle_cmd_gate.param.yaml',
-    }
+
+def optimizer_settings(tuning):
+    return {key: tuning['path_optimizer'][key] for key in OPTIMIZER_KEYS}
+
+
+def cornering_tuning(enabled, follow_line, obstacle_stop_margin, rc_avoidance):
     tuning = yaml.safe_load(Path(__file__).with_name('cornering.yaml').read_text()) if enabled else {}
     if not .50 <= obstacle_stop_margin <= 2.:
         raise ValueError('obstacle stop margin must be 0.50 to 2.0 m')
@@ -96,6 +91,38 @@ def write_cornering_params(config, out, enabled=True, follow_line=False, obstacl
             raise ValueError('follow-line requires the Track 1 cornering profile')
         for name, changes in yaml.safe_load(Path(__file__).with_name('follow_line.yaml').read_text()).items():
             tuning[name].update(changes)
+    if rc_avoidance:
+        for name, changes in yaml.safe_load(Path(__file__).with_name('rc_avoidance.yaml').read_text()).items():
+            tuning.setdefault(name, {}).update(changes)
+    return tuning
+
+
+def write_cornering_params(config, out, enabled=True, follow_line=False, obstacle_stop_margin=.65,
+                           rc_avoidance=False):
+    """Apply the corridor tuning to complete ROS parameter files, preserving other limits."""
+    from ament_index_python.packages import get_package_share_directory
+
+    upstream = Path(get_package_share_directory('autoware_launch')) / 'config'
+    lane = upstream / 'planning/scenario_planning/lane_driving'
+    sources = {
+        'lanelet2_map_loader': out / 'lanelet2_map_loader.param.yaml',
+        'behavior_path_planner': out / 'behavior_path_planner.param.yaml',
+        'behavior_velocity_planner': lane / 'behavior_planning/behavior_velocity_planner/behavior_velocity_planner.param.yaml',
+        'stop_line': lane / 'behavior_planning/behavior_velocity_planner/stop_line.param.yaml',
+        'obstacle_stop': config / 'planning_rc/obstacle_stop.param.yaml',
+        'static_obstacle_avoidance': (lane / 'behavior_planning/behavior_path_planner'
+                                      / 'autoware_behavior_path_static_obstacle_avoidance_module'
+                                      / 'static_obstacle_avoidance.param.yaml'),
+        'path_optimizer': out / 'path_optimizer.param.yaml',
+        'velocity_smoother': out / 'velocity_smoother.param.yaml',
+        'drivable_area_expansion': lane / 'behavior_planning/behavior_path_planner/drivable_area_expansion.param.yaml',
+        'elastic_band_smoother': lane / 'motion_planning/path_smoother/elastic_band_smoother.param.yaml',
+        'mpc': config / 'control_rc/mpc.param.yaml',
+        'vehicle_cmd_gate': upstream / 'control/vehicle_cmd_gate/vehicle_cmd_gate.param.yaml',
+    }
+    tuning = cornering_tuning(enabled, follow_line, obstacle_stop_margin, rc_avoidance)
+    if rc_avoidance:
+        print('RC avoidance | 0.5 m output spacing | 1.0 m/s design speed | 3 m goal buffer', flush=True)
     for name, source in sources.items():
         params = yaml.safe_load(source.read_text())
         for key, value in tuning.get(name, {}).items():
@@ -107,6 +134,9 @@ def write_cornering_params(config, out, enabled=True, follow_line=False, obstacl
                 raise ValueError(f'{source}: unknown ROS parameter {key}')
             parent[field] = value
         (out / source.name).write_text(yaml.safe_dump(params))
+    if enabled:
+        print('Path optimizer | ' + ' | '.join(f'{k}={v}' for k, v in optimizer_settings(tuning).items()),
+              flush=True)
 
 
 def main():
@@ -129,7 +159,8 @@ def main():
     write_optimizer_params(rc / 'path_optimizer.param.yaml', args.out, track['optimizer_point_interval_m'])
     write_smoother_params(rc / 'velocity_smoother.param.yaml', args.out, track['dense_velocity_smoother_preview'])
     write_cornering_params(config, args.out, enabled=track.get('track1_cornering', False),
-                           follow_line=args.follow_line, obstacle_stop_margin=args.obstacle_stop_margin)
+                           follow_line=args.follow_line, obstacle_stop_margin=args.obstacle_stop_margin,
+                           rc_avoidance=track.get('rc_avoidance', False))
 
 
 if __name__ == '__main__':

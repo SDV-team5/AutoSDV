@@ -76,9 +76,9 @@ when several cameras are connected.
 
 The computer labelled B is on the C chassis. Edit the commented
 [launch.yaml](../launch.yaml) before the session. Both `./launch.sh` and
-`lab3/track1/run.sh` select `car_c`, CUDA NDT, v4.1 and RViz goal mode.
-The normal ceiling is 0.50 m/s. A qualifying Stage 4 route can request up
-to 2.5 m/s after the bump. The physical chassis selects `car_b` or `car_c`.
+`lab3/track1/run.sh` select `car_c`, CUDA NDT, v4.6 and RViz goal mode.
+The default v4.6 trial caps Stage 2 at 0.28 m/s and every other stage at
+0.35 m/s, including Stage 4. The physical chassis selects `car_b` or `car_c`.
 They refuse a conflicting `FIELD_CAR`. Set `pose_source: ndt` for CPU or
 `pose_source: cuda_ndt` for GPU. The mapping launcher always uses
 `car_c` and `record_map.sh` records the active sensors. The marked draft
@@ -86,8 +86,7 @@ is for supervised evaluation. Read the [bag analysis and test results](track1/FI
 before enabling drive. Localization at 2222 and live obstacle detection still
 need validation.
 
-On a car already built from `5e1ef0d`, there are no new submodule pins or
-compiled dependencies. The scripts and maps run from the checkout. The launch
+For v4.6, [update and rebuild the pinned CUDA matcher and launch package](track1/V46.md). The scripts and maps run from the checkout. The launch
 package is also changed. Source `install/setup.bash` in a fresh terminal and
 confirm that the installed launch files point to this checkout. A normal
 `just build` uses symlinks. For a copied install, rebuild `autosdv_launch` and `autosdv_speed_limit`
@@ -242,7 +241,7 @@ For a simulation with the through route, use
 `lab3/track1.sh ros-sim --field --map v2.1-trial --follow-line --out tmp/track1`.
 Compare against the same command without `--follow-line` and against `--map v2.1`.
 The optional mode is also recognized by `launch.sh`. It does not engage the car.
-The default launch enables this profile on v4.1.
+The default launch enables this profile on v4.6 with RC obstacle avoidance overrides.
 
 The mode accepts the v2 proposals, the elevator trial and all v3 and v4 maps. It requires a
 single continuous chain of explicit centerlines, which the draft lacks on its last

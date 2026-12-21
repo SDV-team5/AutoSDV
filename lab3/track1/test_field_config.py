@@ -21,6 +21,7 @@ def write_config(tmp_path, **changes):
 
 
 @pytest.mark.parametrize('changes', [
+    {'v46_steer_ratio': 0}, {'v46_localization_mode': 'bad'},
     {'car': 'car_a'}, {'pose_source': 'cuda'}, {'staged': 'false'}, {'from_stage': 3, 'through': 2},
     {'max_speed_mps': 0}, {'max_speed_mps': 3.1}, {'max_speed_mps': float('nan')},
     {'max_speed_mps': True}, {'course_speed_mps': 1.1}, {'obstacle_stop_margin_m': .49},
@@ -116,6 +117,46 @@ def test_launch_overrides_and_cap(tmp_path):
     assert stages[stages.index('--zed-serial') + 1] == '12345678'
 
 
+def test_v46_cuda_field_and_manual_profiles(tmp_path):
+    lines = capture(tmp_path, 'launch.sh')
+    assert any('mpt.weight.lat_error_weight=4.0' in line for line in lines)
+    opts = dict(s.split(':=', 1) for s in lines[lines.index('launch')+3:])
+    folder = Path(opts['rc_corner_config_dir'])
+
+    def params(file):
+        return yaml.safe_load(Path(file).read_text())['/**']['ros__parameters']
+
+    speed = yaml.safe_load(Path(opts['speed_limit_config']).read_text())
+    assert speed['track1_stage_key'].endswith('/0.35/0.5/1.05/steer-132/uturn-0.28/rviz')
+    assert speed['max_speed_mps'] == speed['course_speed_mps'] == .35
+    assert speed['slow_uturn'] and speed['steering_trial_ratio'] == 132
+    optimizer = params(folder/'path_optimizer.param.yaml')
+    assert optimizer['option']['enable_outside_drivable_area_stop'] is True
+    assert optimizer['option']['use_footprint_polygon_for_outside_drivable_area_check'] is True
+    assert optimizer['mpt']['option']['steer_limit_constraint'] is True
+    assert optimizer['mpt']['weight']['soft_collision_free_weight'] == 100.
+    assert optimizer['mpt']['weight']['lat_error_weight'] == 4.
+    manual = stack_options(arguments(['--car', 'car_c', '--map', 'v4.6', '--cuda']), tmp_path)
+    for key in ('cuda_ndt_param_file', 'ndt_voxel_grid_param_file', 'ndt_random_downsample_param_file'):
+        assert params(opts[key]) == params(manual[key])
+    ndt = params(opts['cuda_ndt_param_file'])
+    assert ndt['sensor_points']['required_distance'] == 2.5
+    assert ndt['ndt']['resolution'] == 1.
+    assert ndt['score_estimation']['converged_param_nearest_voxel_transformation_likelihood'] == 1.3
+    assert ndt['covariance']['covariance_estimation']['covariance_estimation_type'] == 1
+    assert params(opts['ndt_voxel_grid_param_file']) == {'voxel_size_'+axis: .2 for axis in 'xyz'}
+    assert params(opts['ndt_random_downsample_param_file'])['sample_num'] == 3000
+    assert params(opts['ndt_param_file'])['ndt']['resolution'] == 2.
+    avoidance = params(folder/'static_obstacle_avoidance.param.yaml')['avoidance']
+    assert avoidance['resample_interval_for_output'] == .5
+    assert avoidance['target_filtering']['object_check_goal_distance'] == 3.
+    assert avoidance['avoidance']['longitudinal']['nominal_avoidance_speed'] == 1.
+    assert params(folder/'mpc.param.yaml')['mpc_weight_lat_error'] == 1.
+    stop = params(folder/'obstacle_stop.param.yaml')['obstacle_stop']
+    assert stop['stop_planning']['stop_margin'] == .65
+    assert stop['obstacle_filtering']['lateral_margin']['nominal']['unknown'] == .30
+
+
 def test_recording_uses_the_car_c_mapping_stack(tmp_path):
     mapping = capture(tmp_path, 'lab3/mapping.sh', FIELD_CAR='car_b')
     assert mapping[-1] == 'vehicle_id:=car_c'
@@ -166,15 +207,19 @@ def test_rviz_launch_and_planning_rate(tmp_path):
         assert stop['stop_planning']['min_off_duration'] == 2.
 
 
-def test_planning_readback_detects_wrong_rate_and_speed_file(tmp_path, monkeypatch):
+@pytest.mark.parametrize('version', ['v4.1', 'v4.6'])
+def test_planning_readback_detects_wrong_rate_and_speed_file(tmp_path, monkeypatch, version):
     import check_planning
     from imu_check import compare
-    path = write_config(tmp_path, map='v4.1', staged=False, follow_line=True, planning_hz=15)
+    path = write_config(tmp_path, map=version, staged=False, follow_line=True, planning_hz=15)
     cfg = load_config(path)
     lines = capture(tmp_path, 'launch.sh', '--config', path)
     opts = dict(s.split(':=', 1) for s in lines[lines.index('launch')+3:])
     folder = Path(opts['rc_corner_config_dir'])
     def read(node, name, expected, extra=()):
+        if name.endswith('/path_optimizer'):
+            assert expected['mpt.weight.lat_error_weight'] == (4. if version == 'v4.6' else 12.)
+            assert expected['option.enable_outside_drivable_area_stop'] is True
         if 'planning_hz' in expected:
             compare(expected, dict(expected, planning_hz=node))
         if 'lanelet2_map_path' in extra:
@@ -186,8 +231,9 @@ def test_planning_readback_detects_wrong_rate_and_speed_file(tmp_path, monkeypat
     check_planning.verify(15., configured_map(cfg), cfg, False, True)
     with pytest.raises(ValueError, match='planning_hz'):
         check_planning.verify(10., configured_map(cfg), cfg, False, True)
+    cfg.max_speed_mps = .3
     with pytest.raises(ValueError, match='speed config'):
-        check_planning.verify(15., configured_map(cfg), cfg, True, True)
+        check_planning.verify(15., configured_map(cfg), cfg, False, True)
     (folder/'map'/'lanelet2_map.osm').write_text('old map')
     with pytest.raises(ValueError, match='active map'):
         check_planning.verify(15., configured_map(cfg), cfg, False, True)

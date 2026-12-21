@@ -8,9 +8,11 @@ import re
 import yaml
 
 from map_dir import map_directory
+import steering_trial
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_CONFIG = ROOT / 'launch.yaml'
+V46 = ROOT / 'lab3/maps/track1-v4.6'
 CARS = ('car_b', 'car_c')
 POSE_SOURCES = ('ndt', 'cuda_ndt')
 
@@ -39,7 +41,9 @@ def load_config(path=DEFAULT_CONFIG):
               'obstacle_stop_margin_m': (.50, 2.)}
     if isinstance(data, dict):
         data.setdefault('planning_hz', 10)  # keep existing launch files usable
-    keys = {'car', 'pose_source', 'map', 'follow_line', 'staged', 'from_stage', 'through', 'zed_serial',
+        data.setdefault('v46_steer_ratio', 132)
+        data.setdefault('v46_localization_mode', 'baseline')
+    keys = {'v46_steer_ratio', 'v46_localization_mode', 'car', 'pose_source', 'map', 'follow_line', 'staged', 'from_stage', 'through', 'zed_serial',
             'planning_hz', *ranges}
     if not isinstance(data, dict) or set(data) != keys:
         diff = keys.symmetric_difference(data) if isinstance(data, dict) else keys
@@ -48,6 +52,10 @@ def load_config(path=DEFAULT_CONFIG):
         raise ValueError('car must be car_b or car_c')
     if data['pose_source'] not in POSE_SOURCES:
         raise ValueError('pose_source must be ndt or cuda_ndt')
+    if type(data['v46_steer_ratio']) is not int or data['v46_steer_ratio'] not in steering_trial.RATIOS:
+        raise ValueError(f'v46_steer_ratio must be one of {steering_trial.RATIOS}')
+    if data['v46_localization_mode'] not in ('baseline', 'plane', 'turn_dr'):
+        raise ValueError('v46_localization_mode must be baseline, plane or turn_dr')
     if data['planning_hz'] not in (10, 15):
         raise ValueError('planning_hz must be 10 or 15')
     if not isinstance(data['map'], str) or not data['map'].strip():
@@ -90,3 +98,29 @@ def select_serial(cfg, override, car=None):
         default = default.get(car or cfg.car)
     value = override if override is not None else os.environ.get('ZED_SERIAL', default)
     return serial_number(str(value)) if value is not None else None
+
+
+def driving_profile(cfg, car, folder, rviz_speed, follow, ratio=None, mode=None):
+    v46 = car == 'car_c' and folder.resolve() == V46
+    if v46 and rviz_speed and follow:
+        ratio = cfg.v46_steer_ratio if ratio is None else ratio
+        mode = mode or cfg.v46_localization_mode
+    mode = 'turn_dr' if mode == 'turn_drl' else mode or 'baseline'
+    trial = mode != 'baseline' or ratio is not None
+    ceiling = min(cfg.max_speed_mps, steering_trial.SPEED_CAP) if trial else cfg.max_speed_mps
+    slow_uturn = v46 and trial and follow and mode in ('baseline', 'plane')
+    suffix = f'/steer-{ratio}' if ratio is not None else ''
+    if mode != 'baseline':
+        suffix += f'/{mode}'
+    if slow_uturn:
+        suffix += f'/uturn-{steering_trial.UTURN_CAP:g}'
+    return argparse.Namespace(ratio=ratio, mode=mode, ceiling=ceiling, slow_uturn=slow_uturn,
+                              trial=trial, suffix=suffix)
+
+
+def configure_v46_dds(folder):
+    if folder.resolve() == V46:
+        uri = ROOT / 'cyclonedds.xml'
+        if not uri.is_file():
+            raise ValueError(f'Missing {uri}')
+        os.environ.update(RMW_IMPLEMENTATION='rmw_cyclonedds_cpp', CYCLONEDDS_URI=uri.as_uri())

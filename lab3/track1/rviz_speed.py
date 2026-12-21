@@ -126,8 +126,11 @@ def run(node, course, settings, stack):
                 raise ValueError('off mapped course')
             limit = limits.step(t, s, v, auto and route_ok)
             phase = limits.phase
-            if guard.hold(t, course.obstacle_zone(s), v):
-                phase, limit = 'obstacle hold', 0.
+            limit = guard.limit(t, course.obstacle_zone(s), v, limit, course.rc_avoidance)
+            if guard.held:
+                phase = 'obstacle hold'
+            elif guard.restart is not None and limit > 0.:
+                phase = 'obstacle restart'
             elif s >= course.gates[4] and not (auto and route_ok):
                 phase = 'need Auto and route through 2417'
             if plane:

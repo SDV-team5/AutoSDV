@@ -1,0 +1,20 @@
+# Car C corridor. Keep the independent obstacle stop, footprint and raw scan checks.
+static_obstacle_avoidance:
+  avoidance.resample_interval_for_output: 0.5
+  avoidance.target_filtering.object_check_goal_distance: 3.0
+  avoidance.target_filtering.object_check_return_pose_distance: 3.0
+  avoidance.avoidance.longitudinal.nominal_avoidance_speed: 1.0
+  avoidance.target_object.unknown.lateral_margin.soft_margin: 0.30
+  avoidance.target_object.unknown.lateral_margin.hard_margin: 0.10
+  avoidance.target_object.unknown.lateral_margin.hard_margin_for_parked_vehicle: 0.10
+  avoidance.avoidance.lateral.soft_drivable_bound_margin: 0.10
+  avoidance.avoidance.lateral.hard_drivable_bound_margin: 0.05
+# Reduce the cost of departing from the reference when the planner shifts.
+path_optimizer:
+  mpt.weight.lat_error_weight: 4.0
+mpc:
+  mpc_min_prediction_length: 5.0
+  mpc_weight_lat_error: 1.0
+  mpc_weight_heading_error: 0.0
+  mpc_weight_terminal_lat_error: 1.0
+  mpc_weight_terminal_heading_error: 0.1

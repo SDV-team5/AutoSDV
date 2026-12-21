@@ -1,4 +1,4 @@
-"""Read-only NDT check for the v4.5 field monitor. Never sets ROS parameters."""
+"""Read-only NDT check for the field monitor. Never sets ROS parameters."""
 from pathlib import Path
 import os
 import sys
@@ -12,6 +12,9 @@ NODE = '/localization/pose_estimator/ndt_scan_matcher'
 TOPIC = '/localization/pose_estimator/pose_with_covariance'
 KEY = 'sensor_points.required_distance'
 EXPECTED = 2.5
+V46 = {KEY: EXPECTED, 'ndt.resolution': 1.0,
+       'score_estimation.converged_param_nearest_voxel_transformation_likelihood': 1.3,
+       'covariance.covariance_estimation.covariance_estimation_type': 1}
 # In manual mode ros2 launch repeats these Car C settings when it includes
 # another launch description. play_launch normally writes them into YAML.
 FIELD_ARGS = frozenset((
@@ -76,9 +79,20 @@ def publisher_id(pubs):
     return bytes(pubs[0].endpoint_gid)
 
 
-def launch_input(proc):
+def parameter_items(mapping, prefix=''):
+    """ROS accepts both dotted and nested keys. Check every occurrence."""
+    for name, value in mapping.items():
+        key = prefix + name
+        if isinstance(value, dict):
+            yield from parameter_items(value, key + '.')
+        else:
+            yield key, value
+
+
+def launch_input(proc, expected=None):
+    expected = expected or {KEY: EXPECTED}
     pid, args = matcher(proc)
-    values = []
+    found = set()
     for i, arg in enumerate(args):
         if arg in ('-p', '--param') or arg.startswith('--param='):
             if arg.startswith('--param='):
@@ -101,27 +115,31 @@ def launch_input(proc):
             if not isinstance(block, dict) or 'ros__parameters' not in block:
                 raise ValueError(f'Unexpected ROS scope in {path}')
             params = block['ros__parameters'] or {}
-            for key, mapping in ((KEY, params), ('required_distance', params.get('sensor_points', {}))):
-                if key in mapping:
-                    if scope not in ('/**', NODE):
-                        raise ValueError(f'Cannot confirm NDT scope {scope} in {path}')
-                    values.append((args[i+1], mapping[key]))
-    if not values:
-        raise ValueError(f'No {KEY} in PID {pid.name} launch files')
-    for filename, value in values:
-        print(f'CUDA NDT PID {pid.name} | {filename} | {KEY}={value!r}', flush=True)
-        compare({KEY: EXPECTED}, {KEY: value})
+            for key, value in parameter_items(params):
+                if key not in expected:
+                    continue
+                if scope not in ('/**', NODE):
+                    raise ValueError(f'Cannot confirm NDT scope {scope} in {path}')
+                print(f'CUDA NDT PID {pid.name} | {path} | {key}={value!r}', flush=True)
+                compare({key: expected[key]}, {key: value})
+                found.add(key)
+    for key in expected:
+        if key not in found:
+            raise ValueError(f'No {key} in PID {pid.name} launch files')
     if matcher(proc) != (pid, args):
         raise ValueError('CUDA NDT restarted during the check')
 
 
-def report(value, proc=Path('/proc')):
-    if value is not None:
-        compare({KEY: EXPECTED}, {KEY: value})
-        return f'NDT VERIFIED {EXPECTED} m (ROS parameter)'
+def report(value, proc=Path('/proc'), expected=None):
+    expected = expected or {KEY: EXPECTED}
+    values = value if isinstance(value, dict) else {KEY: value}
+    available = {key: default for key, default in expected.items() if values.get(key) is not None}
+    compare(available, values)
+    if len(available) == len(expected):
+        return f'NDT VERIFIED {EXPECTED} m (ROS parameters) {expected}'
     # Some rclrs matchers drop parameter handles after reading startup values.
-    launch_input(proc)
-    return f'NDT LAUNCH INPUT {EXPECTED} m | runtime value unavailable. Check localization separately.'
+    launch_input(proc, expected)
+    return f'NDT LAUNCH INPUT {EXPECTED} m | runtime readback incomplete. {expected}'
 
 
 def main():
@@ -137,8 +155,9 @@ def main():
                 break
         print(f'ROS graph | {len(node.get_node_names())} nodes | {len(pubs)} publishers on {TOPIC}', flush=True)
         before = publisher_id(pubs)
-        values = check_parameters(node, NODE, {}, extra=(KEY,), startup_deadline=time.monotonic()+20.)
-        result = report(values[KEY])
+        expected = V46 if sys.argv[1:] == ['v4.6'] else {KEY: EXPECTED}
+        values = check_parameters(node, NODE, {}, extra=tuple(expected), startup_deadline=time.monotonic()+20.)
+        result = report(values, expected=expected)
         unique_node(node, NODE)
         after = node.get_publishers_info_by_topic(TOPIC)
         if publisher_id(after) != before:

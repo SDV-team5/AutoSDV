@@ -10,6 +10,7 @@ matcher=ndt
 speed_config=$PWD/src/planning/autosdv_speed_limit/config/speed_limit.yaml
 ndt=$cfg/ndt_indoor_builtin.param.yaml
 grid=$cfg/localization/voxel_grid_robin_w.param.yaml
+sample=$cfg/localization/random_downsample_robin_w.param.yaml
 extra=()
 if [[ ${1:-} == --track1 ]]; then
     shift
@@ -36,6 +37,12 @@ if [[ ${1:-} == --track1 ]]; then
     if [[ ${1:-} == --cuda ]]; then
         shift
         matcher=cuda_ndt
+        if [[ $map == "$PWD/lab3/maps/track1-v4.6" && $ndt == "$cfg/ndt_indoor_builtin.param.yaml" ]]; then
+            python3 lab3/track1/ndt_candidate.py --v46 "$params"
+            ndt=$params/ndt.param.yaml
+            grid=$params/voxel_grid.param.yaml
+            sample=$params/random_downsample.param.yaml
+        fi
     fi
 fi
 if (( $# )); then
@@ -51,7 +58,7 @@ python3 lab3/track1/zed_serial.py --car car_c --replay \
     "ndt_param_file:=$ndt" \
     "cuda_ndt_param_file:=$ndt" \
     "ndt_voxel_grid_param_file:=$grid" \
-    ndt_random_downsample_param_file:=$cfg/localization/random_downsample_robin_w.param.yaml \
+    "ndt_random_downsample_param_file:=$sample" \
     pointcloud_map_filter_param_path:=$cfg/pointcloud_map_filter_indoor.param.yaml \
     planning_profile:=rc \
     use_speed_limit:=true \

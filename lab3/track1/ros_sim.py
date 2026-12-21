@@ -512,7 +512,8 @@ def main():
             ap.error(str(error))
         launch_args.append(f'rc_behavior_path_param_path:={planner_file}')
     if marked and marked.get('track1_cornering'):
-        write_cornering_params(ROOT / 'src/launcher/autosdv_launch/config', out, follow_line=args.follow_line)
+        write_cornering_params(ROOT / 'src/launcher/autosdv_launch/config', out, follow_line=args.follow_line,
+                               rc_avoidance=marked.get('rc_avoidance', False))
         launch_args.append(f'rc_corner_config_dir:={out}')
     if args.field:
         launch_args.extend(['real_time_factor:=0.65', 'lockstep_timeout:=8.0'])

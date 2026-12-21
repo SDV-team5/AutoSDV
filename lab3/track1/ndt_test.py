@@ -11,7 +11,7 @@ import yaml
 from map_dir import map_directory
 from imu_profile import describe, vehicle_options
 from field_config import CARS, DEFAULT_CONFIG, POSE_SOURCES, load_config, select_car, select_serial
-from ndt_candidate import write_candidate
+from ndt_candidate import write_candidate, write_v46
 from ndt_window import CORRECTION, TRIGGER
 from planning_params import write_map_loader_params
 from zed_serial import select as select_zed
@@ -99,6 +99,10 @@ def stack_options(args, params):
         ndt, grid = write_candidate(Path(opts['ndt_param_file']), Path(opts['ndt_voxel_grid_param_file']), params)
         opts.update(ndt_param_file=str(ndt), cuda_ndt_param_file=str(ndt), ndt_voxel_grid_param_file=str(grid))
         print('NDT candidate | 1.45 m resolution | 0.16 m input grid', flush=True)
+    elif args.map == map_directory('v4.6') and args.car == 'car_c' and args.pose_source == 'cuda_ndt':
+        ndt, grid, sample = write_v46(params)
+        opts.update(cuda_ndt_param_file=str(ndt), ndt_voxel_grid_param_file=str(grid),
+                    ndt_random_downsample_param_file=str(sample))
     if args.map:
         track = yaml.safe_load((args.map / 'track.yaml').read_text())
         opts['lanelet2_map_loader_param_path'] = str(write_map_loader_params(

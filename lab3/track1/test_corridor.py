@@ -732,12 +732,15 @@ def test_v34_straight_approach_and_exit():
 
 @pytest.mark.parametrize('before,after,width', [('v4.3', 'v4.4', 1.04), ('v4.4', 'v4.5', 1.18),
                                                 ('v4.5', 'v4.6', None)])
-def test_only_changes_elevator_geometry(before, after, width):
+def test_route_edits_preserve_unrelated_geometry(before, after, width):
     old, new = [road_chain(ros_sim.map_directory(v)) for v in (before, after)]
     for prev, lane in zip(old, new, strict=True):
         assert lane.id == prev.id and lane.tags == prev.tags
         if lane.id not in (2435, 2521, 2476, 2498, 2489, 2512):
             for key in ('left', 'right', 'mapped_centerline'):
+                if (after == 'v4.6' and key == 'mapped_centerline'
+                        and lane.id in (2255, 2355, 2352, 2368, 2365)):
+                    continue  # The straight obstacle section and its two transitions.
                 np.testing.assert_array_equal(getattr(prev, key), getattr(lane, key))
         if lane.id in (2521, 2476, 2498, 2489):
             widths = np.linalg.norm(lane.left[:, :2] - lane.right[:, :2], axis=1)
@@ -748,6 +751,25 @@ def test_only_changes_elevator_geometry(before, after, width):
                     np.testing.assert_allclose(widths, 1.18, atol=1e-6)
             else:
                 np.testing.assert_allclose(widths, width, atol=1e-6)
+
+
+def test_v46_left_approach_and_straight_obstacle_zone():
+    folder = ros_sim.map_directory('v4.6')
+    track = yaml.safe_load((folder / 'track.yaml').read_text())
+    lanes = read_lanelets(folder / 'lanelet2_map.osm')
+    # Southbound, positive corridor X is the driver's left.
+    x, y = turn_offsets(track, *lanes[2435].mapped_centerline[:, :2].T)
+    approach = x[(y < 5.6) & (y > .45)]
+    assert np.all(np.diff(approach) >= -1e-6)
+    np.testing.assert_allclose(approach[[0, -1]], [1.135, 1.19], atol=1e-5)
+
+    # The forward clearance check spans the whole zone, including both seams.
+    points = np.vstack([lanes[i].mapped_centerline[:, :2] for i in (2355, 2352, 2368)])
+    x, y = turn_offsets(track, *points.T)
+    np.testing.assert_allclose(x, 1.36, atol=1e-6)
+    assert np.ptp(y) > 7.7
+    ox, oy = turn_offsets(track, *track['temporary_obstacle_xy'])
+    assert y.min() < oy < y.max() and abs(ox-x[0]) < .30
 
 
 @pytest.mark.parametrize('radius,max_error,min_clearance', [(1.30, .21, .30), (1.35, .30, .22)])

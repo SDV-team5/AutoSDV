@@ -10,7 +10,9 @@ import tempfile
 import yaml
 
 from field_config import CARS, DEFAULT_CONFIG, POSE_SOURCES, ROOT, configured_map, load_config, select_car, select_serial
+from field_config import V46, configure_v46_dds, driving_profile
 from map_dir import map_directory
+from ndt_candidate import write_v46
 import steering_trial
 from imu_profile import describe, vehicle_options
 
@@ -25,7 +27,7 @@ def main():
     parser.add_argument('--staged', action=argparse.BooleanOptionalAction)
     parser.add_argument('--zed-serial', metavar='SN')
     parser.add_argument('--localization-mode', choices=('baseline', 'adaptive', 'turn_dr', 'turn_drl', 'plane'),
-                        default='baseline', help='Car C low-speed localization trial in RViz mode')
+                        help='Car C low-speed localization trial in RViz mode')
     parser.add_argument('--steer-ratio', type=int, choices=steering_trial.RATIOS,
                         help='Car C RViz steering trial only, cap requests at 0.35 m/s')
     parser.add_argument('--dry-run', action='store_true', help='prepare and display settings without starting nodes')
@@ -37,13 +39,17 @@ def main():
         pose_source = args.pose_source or cfg.pose_source
         serial = select_serial(cfg, args.zed_serial, car)
         folder = args.map or configured_map(cfg)
+        configure_v46_dds(folder)
+        if folder.resolve() == V46:
+            os.environ.setdefault('DISPLAY', os.environ.get('V46_DISPLAY', ':1'))
         from autosdv_speed_limit.speed_limit import track1_ceiling
         track1_ceiling(cfg.max_speed_mps)
         from ament_index_python.packages import get_package_share_directory
         component = Path('launch/components/autosdv_planning_component.launch.xml')
         installed = Path(get_package_share_directory('autosdv_launch')) / component
+        launch_xml = installed.read_text()
         if not any('motion_velocity_planner_obstacle_stop_module_param_path' in line
-                   and 'rc_corner_config_dir' in line for line in installed.read_text().splitlines()):
+                   and 'rc_corner_config_dir' in line for line in launch_xml.splitlines()):
             parser.error('Rebuild autosdv_launch and source install/setup.bash to load the Track 1 obstacle settings.')
     except ImportError:
         parser.error('Build autosdv_speed_limit and source install/setup.bash before using launch.sh.')
@@ -53,25 +59,30 @@ def main():
     staged = cfg.staged if args.staged is None else args.staged
     follow = cfg.follow_line if args.follow_line is None else args.follow_line
     track = yaml.safe_load((folder/'track.yaml').read_text())
+    if track.get('rc_avoidance') and not any('static_obstacle_avoidance.param.yaml' in line
+                                            and 'rc_corner_config_dir' in line for line in launch_xml.splitlines()):
+        parser.error('Rebuild autosdv_launch and source install/setup.bash for RC obstacle avoidance.')
     if args.follow_line is None and track.get('stage_protocol') != 1 and (args.map or cfg.map == 'draft'):
         follow = False
     rviz_speed = not staged and track.get('stage_protocol') == 1
     params = Path(tempfile.mkdtemp(prefix='track1-field.'))
+    os.environ.pop('FIELD_NDT_DIR', None)
+    if car == 'car_c' and pose_source == 'cuda_ndt' and folder.resolve() == V46:
+        write_v46(params)
+        os.environ['FIELD_NDT_DIR'] = str(params)
     tool = ROOT / 'lab3/track1.sh'
     speed_file = params / ('track1_stages.yaml' if staged or rviz_speed else 'track1_field.yaml')
-    mode = 'turn_dr' if args.localization_mode == 'turn_drl' else args.localization_mode
-    trial = mode != 'baseline' or args.steer_ratio is not None
-    if mode == 'plane' and (args.steer_ratio is None or not follow
-                            or folder.resolve() != map_directory('v4.6').resolve()):
+    profile = driving_profile(cfg, car, folder, rviz_speed, follow, args.steer_ratio, args.localization_mode)
+    mode, trial, slow_uturn = profile.mode, profile.trial, profile.slow_uturn
+    if mode == 'plane' and (profile.ratio is None or not slow_uturn):
         parser.error('plane requires v4.6, --follow-line and a steering trial ratio')
-    slow_uturn = (trial and mode in ('baseline', 'plane') and follow
-                  and folder.resolve() == map_directory('v4.6').resolve())
     if trial:
         if car != 'car_c' or not rviz_speed:
             parser.error('Trial modes require Car C, a Track 1 stage map and --no-staged')
         try:
-            if args.steer_ratio is not None:
-                steering_trial.select(params/'steering', args.steer_ratio)
+            if profile.ratio is not None:
+                steering_trial.select(params/'steering', profile.ratio)
+                print(f'Car C steering ratio {profile.ratio} | localization {mode}', flush=True)
             if mode != 'baseline':
                 import localization_profile
                 from importlib import import_module
@@ -81,7 +92,7 @@ def main():
         except (ImportError, OSError, LookupError, ValueError, RuntimeError, yaml.YAMLError) as exc:
             parser.error(str(exc))
         # Pass the same ceiling to the governor, its heartbeat key and the speed node.
-        cfg.max_speed_mps = min(cfg.max_speed_mps, steering_trial.SPEED_CAP)
+        cfg.max_speed_mps = profile.ceiling
         settings = yaml.safe_load(args.config.read_text())
         settings.update(map=str(folder.resolve()), max_speed_mps=cfg.max_speed_mps)
         args.config = params/'trial.yaml'
@@ -106,18 +117,15 @@ def main():
             else:
                 # The existing expiring heartbeat also protects the regular RViz route.
                 settings = yaml.safe_load(speed_file.read_text())
-                if args.steer_ratio is not None:
-                    settings['steering_trial_ratio'] = args.steer_ratio
-                    settings['track1_stage_key'] += f'/steer-{args.steer_ratio}'
+                if profile.ratio is not None:
+                    settings['steering_trial_ratio'] = profile.ratio
                 if mode != 'baseline':
                     settings['localization_mode'] = mode
-                    settings['track1_stage_key'] += f'/{mode}'
                 if slow_uturn:
                     settings['slow_uturn'] = True
-                    settings['track1_stage_key'] += f'/uturn-{steering_trial.UTURN_CAP:g}'
                     print(f'v4.6 {mode} | Stage 2 corridor and U-turn cap '
                           f'{min(slow, steering_trial.UTURN_CAP):g} m/s', flush=True)
-                settings['track1_stage_key'] += '/rviz'
+                settings['track1_stage_key'] += profile.suffix + '/rviz'
                 settings.update(source_map=str(folder.resolve()), course_speed_mps=slow,
                                 target_average_mps=cfg.target_average_mps,
                                 obstacle_stop_margin_m=cfg.obstacle_stop_margin_m)

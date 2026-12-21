@@ -15,9 +15,43 @@ def cloud(edge=None):
     points = np.c_[np.full(400, 2.), np.linspace(-1, 1, 400), np.full(400, .3)].astype('<f4')
     if edge is not None:
         points[:3] = [1., edge, .2]
+    return scan(points)
+
+
+def scan(points):
+    points = np.asarray(points, dtype='<f4')
     return Msg(width=len(points), height=1, point_step=12, row_step=points.nbytes,
                data=points.tobytes(), is_bigendian=False, header=Msg(frame_id='base_link'),
                fields=[Msg(name=k, offset=i*4, count=1, datatype=7) for i, k in enumerate('xyz')])
+
+
+def test_v46_guard_against_static_map_and_obstacle():
+    """Check geometric intersections only. A PCD has no scan timing or occlusion."""
+    import yaml
+    from autosdv_lab3.pointcloud_io import read_pcd
+    from scipy.spatial import cKDTree
+
+    folder = map_directory('v4.6')
+    course = Course(folder)
+    points = read_pcd(str(folder/'pointcloud_map.pcd')).points
+    tree = cKDTree(points[:, :2])
+    reach = StopHold(.65).reach
+    obstacle = yaml.safe_load((folder/'track.yaml').read_text())['temporary_obstacle_xy']
+    station, _ = course.project(*obstacle)
+    for s in np.arange(course.seam[2355], course.seam[2365], .025):
+        x, y, z, yaw = course.pose(s)
+        nearby = points[tree.query_ball_point([x, y], 3.), :3]
+        c, sn = np.cos(yaw), np.sin(yaw)
+        rotation = np.array([[c, -sn], [sn, c]])
+        xy = (nearby[:, :2]-[x, y]) @ rotation
+        slope = course.pose(s+.5)[2]-course.pose(s-.5)[2]
+        body = np.c_[xy, nearby[:, 2]-z-slope*xy[:, 0]]
+        assert len(body) >= 100
+        assert corridor(scan(body), reach) != 'blocked'
+        if .5 < station-s < 1.:
+            ox, oy = (np.asarray(obstacle)-[x, y]) @ rotation
+            box = [[ox, oy, h] for h in (.10, .15, .20)]
+            assert corridor(scan(np.vstack([body, box])), reach) == 'blocked'
 
 
 def test_foot_at_edge_and_partial_cloud():
@@ -60,6 +94,33 @@ def test_clearance_restarts_after_dropout_reentry_and_motion():
     g.observe(5.5, 'clear')  # duplicated timestamp
     assert g.hold(5.5, True, 0.)
     assert g.hold(5.6, False, 0.)  # a pose jump cannot release a hold
+
+
+def test_obstacle_restart_waits_for_motion_and_yields_immediately():
+    guard = StopHold(.65)
+
+    def update(i, state, speed=0., requested=.35):
+        t = i*.1
+        guard.observe(t, state)
+        return guard.limit(t, True, speed, requested, True)
+
+    assert update(0, 'clear', .35) == .35
+    assert update(1, 'blocked', .35) == 0.
+    for i in range(2, 12):
+        assert update(i, 'clear') == 0.
+    assert update(12, 'unknown') == 0.
+    for i in range(13, 28):
+        assert update(i, 'clear') == 0.
+    for i in range(28, 41):
+        assert update(i, 'clear') == .26
+    assert update(41, 'clear', .1) == pytest.approx(.266)
+    assert update(42, 'clear', .1, .20) == .20
+    assert update(43, 'blocked', .1) == 0.
+    for i in range(44, 60):
+        update(i, 'clear')
+    for i in range(60, 78):
+        assert update(i, 'clear', .1) == pytest.approx(min(.35, .26+.006*(i-59)))
+    assert guard.restart is None
 
 
 def test_route_must_include_speed_lane_and_exit():

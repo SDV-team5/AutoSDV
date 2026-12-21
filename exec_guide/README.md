@@ -1,8 +1,9 @@
-# Track 1 execution guide · Saturday, 19 December 2026
+# Track 1 execution guide · 21 December 2026
 
-Plain `./launch.sh` starts **Car C on v4.1** with continuous CUDA NDT.
+Plain `./launch.sh` starts **Car C on v4.6** with continuous CUDA NDT.
+[Update the matcher and launch package](../lab3/track1/V46.md) before the first run.
 Use [regular RViz mode](#regular-rviz-run-without-enter) for manual pose
-and goal selection. For the open door select v4.1 or v4.2. Test localization
+and goal selection. Keep the door open for v4.6. Test localization
 under RC control on the selected map before driving in Auto. If stationary
 heading spins, resolve the IMU or mounting issue first.
 
@@ -11,7 +12,8 @@ map, mode, stage range, NDT, ZED and speed settings. Each setting lists its
 valid choices. For this chassis keep **`car: car_c`**, even on computer B.
 Car C defaults to the **rear ZED 50838800**. Confirm it is connected at the expected
 mount. Its startup reading can change each time the camera opens.
-The Stage 4 ceiling is **2.5 m/s** and the whole-section target is
+The default v4.6 trial caps Stage 2 at **0.28 m/s** and all other stages at **0.35 m/s**.
+Outside this trial the configured Stage 4 ceiling is **2.5 m/s** and the whole-section target is
 **1.05 m/s**. The target leaves a 5% margin over the scoring threshold
 when achieved. See [the v2 checks](#5-final-challenge-v2).
 
@@ -114,14 +116,14 @@ The staged sender also includes the ceiling, course speed and average target.
 
 ### Regular RViz run without Enter
 
-Plain `./launch.sh` uses **v4.1, Car C, CUDA NDT and the authored line**.
+Plain `./launch.sh` uses **v4.6, Car C, CUDA NDT and the authored line**.
 Use v4.1 for the clockwise open-door test or v4.2 for counterclockwise.
 Set `map` in `launch.yaml` before starting or pass the same `--map` to launch,
 check-planning and benchmark. See [v4 registration and poses](../lab3/track1/OPEN_DOOR.md).
-Both v4 maps use a registered subset of the new scan. Keep the door open
+The v4 maps use a registered subset of the new scan. Keep the door open
 and check localization under manual RC first. Use only the selected map's poses.
 
-Run from a fresh sourced shell per terminal. These commands assume v4.1
+Run from a fresh sourced shell per terminal. These commands assume v4.6
 in the YAML. Match the map selection in the launcher, recorder and benchmark.
 
 ```bash
@@ -130,14 +132,14 @@ in the YAML. Match the map selection in the launcher, recorder and benchmark.
 ./launch.sh
 ```
 
-Check A for `RViz goal mode | no Enter` and the 2.5 m/s ceiling.
+Check A for `RViz goal mode | no Enter` and the 0.35 m/s ceiling.
 The installed speed node may mention staged control and waiting at zero.
 The launcher supplies its requests automatically in this mode.
 Keep A running. Do not run the separate stages terminal in RViz mode.
 
 ```bash
 # B. Start a separate bag for each attempt before setting the pose.
-MAP=v4.1
+MAP=v4.6
 BAG="../bags/$MAP-auto-$(date +%Y%m%d-%H%M%S)"
 lab3/record_track1.sh "$BAG"
 ```
