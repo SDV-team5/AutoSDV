@@ -30,7 +30,7 @@ def arguments(argv=None):
     maps.add_argument('--pcd', type=Path, help='single local PCD without a registered Lanelet map')
     parser.add_argument('--after', type=float, metavar='SECONDS',
                         help='time with fresh NDT, EKF and wheel/gyro twist after initialization (default 10)')
-    parser.add_argument('--mode', choices=('off', 'shadow', 'baseline', 'entry', 'guarded', 'turn_dr'), default='off',
+    parser.add_argument('--mode', choices=('off', 'shadow', 'baseline', 'entry', 'guarded', 'turn_dr', 'plane'), default='off',
                         help='timed off/shadow, baseline, guarded fixes, or entry from 6145 to inbound 31024')
     parser.add_argument('--candidate', action='store_true', help='test 1.45 m NDT with 0.16 m input voxels')
     parser.add_argument('--replay', action='store_true', help='sensor bag on /clock, built-in CPU NDT, no drivers')
@@ -41,7 +41,7 @@ def arguments(argv=None):
                         help='alias for --pose-source cuda_ndt')
     parser.add_argument('--no-rviz', action='store_true', help='use an external RViz')
     args = parser.parse_args(argv)
-    if args.mode in ('guarded', 'turn_dr') and args.after is not None:
+    if args.mode in ('guarded', 'turn_dr', 'plane') and args.after is not None:
         parser.error(f'{args.mode} checks every fix and does not use --after')
     if args.mode == 'entry' and (args.after is not None or args.map is None
                                  or args.map.name not in ('track1-v3.1', 'track1-v3.2', 'track1-v3.3', 'track1-v3.4',
@@ -60,6 +60,8 @@ def arguments(argv=None):
     except ValueError as exc:
         parser.error(str(exc))
     manual_maps = (ROOT/'lab3/maps/track1-v4.5', ROOT/'lab3/maps/track1-v4.6')
+    if args.mode == 'plane' and (args.car != 'car_c' or args.map != manual_maps[-1] or args.candidate):
+        parser.error('manual plane requires Car C, v4.6 and the standard NDT profile')
     if args.mode == 'turn_dr' and (args.car != 'car_c' or args.map not in manual_maps or args.candidate):
         parser.error('manual turn_dr requires Car C, v4.5 or v4.6 and the standard NDT profile without --after')
     if not (math.isfinite(args.after) and args.after > 0):
@@ -90,7 +92,7 @@ def stack_options(args, params):
         pointcloud_map_filter_param_path=str(CFG / 'pointcloud_map_filter_indoor.param.yaml'),
         rviz=str(bool(os.environ.get('DISPLAY')) and not args.no_rviz).lower(), rviz_respawn='false',
     )
-    if args.mode == 'turn_dr':
+    if args.mode in ('turn_dr', 'plane'):
         # A map-centred camera can show the start before map -> base_link exists.
         opts['rviz_config'] = str(Path(__file__).with_name('manual-map.rviz').resolve())
     if args.candidate:
@@ -142,8 +144,8 @@ def description(args, opts):
 
     # turn_dr uses the same private EKF and gyro inputs as the field bridge.
     # Do not redirect its EKF to the separate, timed test publisher.
-    turn_dr = args.mode == 'turn_dr'
-    remaps = [] if turn_dr else [
+    private = args.mode in ('turn_dr', 'plane')
+    remaps = [] if private else [
         SetRemap(src='/localization/pose_twist_fusion_filter/in_pose_with_covariance', dst=CORRECTION)]
     actions.append(GroupAction(actions=remaps + [
         SetRemap(src='/localization/pose_estimator/trigger_node_srv', dst=TRIGGER),
@@ -157,9 +159,9 @@ def description(args, opts):
 
     cmd = [sys.executable, str(Path(__file__).with_name('ndt_window.py')), args.mode, str(args.after),
            opts['use_sim_time']]
-    if turn_dr:
+    if private:
         cmd = [sys.executable, str(Path(__file__).with_name('manual_turn.py')), str(args.map),
-               opts['use_sim_time']]
+               opts['use_sim_time'], args.mode]
     elif args.mode == 'entry':
         cmd.append(str(args.map))
     actions.append(ExecuteProcess(cmd=cmd, output='screen', on_exit=monitor_exit))
@@ -171,14 +173,14 @@ def main():
     from launch import LaunchService
     os.chdir(ROOT)
     with tempfile.TemporaryDirectory(prefix='track1-ndt-') as folder:
-        if args.mode == 'turn_dr':
+        if args.mode in ('turn_dr', 'plane'):
             import localization_profile
-            localization_profile.select(Path(folder) / 'localization')
+            localization_profile.select(Path(folder) / 'localization', pose_only=args.mode == 'plane')
         if args.zed_serial is not None:
             select_zed(args.zed_serial, Path(folder) / 'zed')
         opts = stack_options(args, Path(folder))
         print(describe(opts), flush=True)
-        test = args.mode if args.mode in ('entry', 'guarded', 'turn_dr') else f'{args.mode} after {args.after:g} s'
+        test = args.mode if args.mode in ('entry', 'guarded', 'turn_dr', 'plane') else f'{args.mode} after {args.after:g} s'
         print(f"Manual RC only | {args.car} | {args.map or args.pcd} | {opts['pose_source']} | "
               f"{test} | no actuator", flush=True)
         service = LaunchService(argv=[])

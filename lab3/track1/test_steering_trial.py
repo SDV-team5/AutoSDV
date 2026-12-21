@@ -51,7 +51,7 @@ def test_refuse_unexpected_calibration(tmp_path, before, after):
 @pytest.mark.parametrize('version,mode,ratio', [
     ('v3.4', 'baseline', 150), ('v3.4', 'adaptive', 150), ('v3.4', 'turn_dr', 150),
     ('v3.4', 'turn_drl', 150), ('v4.5', 'baseline', 175), ('v4.5', 'turn_dr', 175),
-    ('v4.6', 'baseline', 150), ('v4.6', 'baseline', 175), ('v4.6', 'turn_dr', 175)])
+    ('v4.6', 'baseline', 150), ('v4.6', 'baseline', 175), ('v4.6', 'plane', 175), ('v4.6', 'turn_dr', 175)])
 def test_trial_launch(tmp_path, monkeypatch, version, mode, ratio):
     source = install(tmp_path)
     monkeypatch.setenv('AMENT_PREFIX_PATH', str(tmp_path/'install'))
@@ -97,12 +97,12 @@ def test_trial_launch(tmp_path, monkeypatch, version, mode, ratio):
     canonical = 'turn_dr' if mode == 'turn_drl' else mode
     assert settings.get('localization_mode', 'baseline') == canonical
     suffix = '' if mode == 'baseline' else '/'+canonical
-    slow = version == 'v4.6' and mode == 'baseline'
+    slow = version == 'v4.6' and mode in ('baseline', 'plane')
     assert settings.get('slow_uturn', False) is slow
     if slow:
         from stage_course import Course
         from rviz_speed import FieldLimits
-        suffix = '/uturn-0.28'
+        suffix += '/uturn-0.28'
         source_course = Course(Path(settings['source_map']))
         private = Course(work/'map')
         governor = FieldLimits(source_course, settings)

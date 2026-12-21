@@ -24,7 +24,7 @@ def main():
     parser.add_argument('--follow-line', action=argparse.BooleanOptionalAction)
     parser.add_argument('--staged', action=argparse.BooleanOptionalAction)
     parser.add_argument('--zed-serial', metavar='SN')
-    parser.add_argument('--localization-mode', choices=('baseline', 'adaptive', 'turn_dr', 'turn_drl'),
+    parser.add_argument('--localization-mode', choices=('baseline', 'adaptive', 'turn_dr', 'turn_drl', 'plane'),
                         default='baseline', help='Car C low-speed localization trial in RViz mode')
     parser.add_argument('--steer-ratio', type=int, choices=steering_trial.RATIOS,
                         help='Car C RViz steering trial only, cap requests at 0.35 m/s')
@@ -61,7 +61,10 @@ def main():
     speed_file = params / ('track1_stages.yaml' if staged or rviz_speed else 'track1_field.yaml')
     mode = 'turn_dr' if args.localization_mode == 'turn_drl' else args.localization_mode
     trial = mode != 'baseline' or args.steer_ratio is not None
-    slow_uturn = (trial and mode == 'baseline' and follow
+    if mode == 'plane' and (args.steer_ratio is None or not follow
+                            or folder.resolve() != map_directory('v4.6').resolve()):
+        parser.error('plane requires v4.6, --follow-line and a steering trial ratio')
+    slow_uturn = (trial and mode in ('baseline', 'plane') and follow
                   and folder.resolve() == map_directory('v4.6').resolve())
     if trial:
         if car != 'car_c' or not rviz_speed:
@@ -73,7 +76,7 @@ def main():
                 import localization_profile
                 from importlib import import_module
                 import_module('turn_scan')  # Check NumPy and SciPy before launching ROS.
-                localization_profile.select(params/'localization')
+                localization_profile.select(params/'localization', pose_only=mode == 'plane')
                 print(f'Localization trial: {mode} | hold stationary after initialization', flush=True)
         except (ImportError, OSError, LookupError, ValueError, RuntimeError, yaml.YAMLError) as exc:
             parser.error(str(exc))
@@ -112,7 +115,7 @@ def main():
                 if slow_uturn:
                     settings['slow_uturn'] = True
                     settings['track1_stage_key'] += f'/uturn-{steering_trial.UTURN_CAP:g}'
-                    print(f'v4.6 baseline | Stage 2 corridor and U-turn cap '
+                    print(f'v4.6 {mode} | Stage 2 corridor and U-turn cap '
                           f'{min(slow, steering_trial.UTURN_CAP):g} m/s', flush=True)
                 settings['track1_stage_key'] += '/rviz'
                 settings.update(source_map=str(folder.resolve()), course_speed_mps=slow,

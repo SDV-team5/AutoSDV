@@ -78,7 +78,11 @@ def run(node, course, settings, stack):
     latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
     latest = {}
     bridge = None
-    if 'localization_mode' in settings:
+    plane = settings.get('localization_mode') == 'plane'
+    if plane:
+        from plane_bridge import PlaneBridge
+        bridge = PlaneBridge(node, course)
+    elif 'localization_mode' in settings:
         from localization_bridge import Bridge
         bridge = Bridge(node, course, Path(settings['source_map']), settings['localization_mode'])
 
@@ -126,7 +130,11 @@ def run(node, course, settings, stack):
                 phase, limit = 'obstacle hold', 0.
             elif s >= course.gates[4] and not (auto and route_ok):
                 phase = 'need Auto and route through 2417'
+            if plane:
+                limit = bridge.limit(t, v, limit)
         except ValueError as exc:
+            if plane:
+                bridge.block(str(exc))
             limits.reset()
             phase, limit = str(exc), 0.
         request.publish(VelocityLimit(stamp=stamp.to_msg(), sender=settings['track1_stage_key'],

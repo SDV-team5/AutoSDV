@@ -21,6 +21,9 @@ args=(--car car_c --map "$version" --pose-source cuda_ndt --zed-serial 50838800)
 action=${1:-}
 mode=baseline
 case "$action" in
+    manual-plane|drive-plane|dry-run-plane)
+        [[ $version == v4.6 ]] || { echo 'plane requires v4.6'; exit 2; }
+        mode=plane; action=${action%-plane} ;;
     manual-dr|drive-dr|dry-run-dr) mode=turn_dr; action=${action%-dr} ;;
 esac
 # A tmux window may not have loaded .envrc. Use the project's local-only
@@ -80,5 +83,5 @@ case "$action" in
     lab3/track1.sh imu-check --zed-serial 50838800 "${flags[@]}"
     mkdir -p "$repo/lab3/bags"
     exec lab3/track1.sh live-log --car car_c --zed-serial 50838800 --hz 5 --out "$repo/lab3/bags/live_$(date +%Y%m%d_%H%M%S)_$field_tag" ;;
- *) echo "Usage: lab3/track1/$field_tag.sh manual[-dr] | dry-run[-dr] [ratio] | drive[-dr] [ratio] | record | monitor [drive] | probe"; exit 2 ;;
+ *) echo "Usage: lab3/track1/$field_tag.sh manual[-dr|-plane] | dry-run[-dr|-plane] [ratio] | drive[-dr|-plane] [ratio] | record | monitor [drive] | probe"; exit 2 ;;
 esac
